@@ -7,11 +7,123 @@ window.MH_AUDIO = (function () {
   let sfxBus = null;
   let masterBus = null;
   let hiddenPaused = false;
+  let unlocked = false;
+  let htmlAudio = null;
+  let htmlAudioUrl = null;
+  let resumeHookBound = false;
 
   const MUSIC_LEVEL = 0.8;   // overall music loudness (kept low so it never fights the SFX)
+  const GESTURE_EVTS = ['touchstart', 'pointerdown', 'touchend', 'click', 'mousedown', 'keydown'];
+
+  // iOS (and Telegram WKWebView) mute Web Audio when the Silent switch is on,
+  // unless the page claims the media "playback" session via audioSession and/or
+  // a looping HTML <audio> element started inside a user gesture.
+  function setPlaybackSession() {
+    try {
+      const sess = window.navigator && window.navigator.audioSession;
+      if (sess) sess.type = 'playback';
+    } catch (e) { /* noop */ }
+  }
+
+  function makeSilentWavUrl() {
+    if (htmlAudioUrl) return htmlAudioUrl;
+    const sampleRate = 8000;
+    const n = sampleRate;
+    const buf = new ArrayBuffer(44 + n * 2);
+    const v = new DataView(buf);
+    function wstr(off, str) {
+      for (let i = 0; i < str.length; i++) v.setUint8(off + i, str.charCodeAt(i));
+    }
+    wstr(0, 'RIFF');
+    v.setUint32(4, 36 + n * 2, true);
+    wstr(8, 'WAVE');
+    wstr(12, 'fmt ');
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, sampleRate, true);
+    v.setUint32(28, sampleRate * 2, true);
+    v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true);
+    wstr(36, 'data');
+    v.setUint32(40, n * 2, true);
+    try {
+      const blob = new Blob([buf], { type: 'audio/wav' });
+      const URLImpl = window.URL || window.webkitURL;
+      htmlAudioUrl = URLImpl.createObjectURL(blob);
+    } catch (e) {
+      htmlAudioUrl = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+    }
+    return htmlAudioUrl;
+  }
+
+  function ensureHtmlAudio() {
+    if (htmlAudio) return htmlAudio;
+    try {
+      const a = document.createElement('audio');
+      a.setAttribute('playsinline', 'true');
+      a.setAttribute('webkit-playsinline', 'true');
+      a.setAttribute('preload', 'auto');
+      a.setAttribute('loop', 'loop');
+      a.loop = true;
+      a.autoplay = false;
+      a.controls = false;
+      a.preload = 'auto';
+      a.volume = 1;
+      a.muted = false;
+      a.src = makeSilentWavUrl();
+      a.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-8px;bottom:0;';
+      const parent = document.body || document.documentElement;
+      if (parent) parent.appendChild(a);
+      try { a.load(); } catch (e1) { /* noop */ }
+      htmlAudio = a;
+    } catch (e) {
+      htmlAudio = null;
+    }
+    return htmlAudio;
+  }
+
+  function playHtmlUnlock() {
+    const a = ensureHtmlAudio();
+    if (!a) return;
+    try {
+      a.muted = false;
+      a.volume = 1;
+      const p = a.play();
+      if (p && typeof p.catch === 'function') p.catch(function () {});
+    } catch (e) { /* noop */ }
+  }
+
+  function ctxNeedsResume(c) {
+    if (!c) return false;
+    const st = c.state;
+    return st === 'suspended' || st === 'interrupted';
+  }
+
+  function playSilentBuffer(c) {
+    if (!c) return;
+    try {
+      const sr = c.sampleRate || 22050;
+      const n = Math.max(1, Math.floor(sr * 0.05));
+      const buf = c.createBuffer(1, n, sr);
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.connect(c.destination);
+      src.start(0);
+    } catch (e) { /* noop */ }
+  }
+
+  function hookCtxState(c) {
+    if (!c) return;
+    c.onstatechange = function () {
+      if (!ctx || hiddenPaused || document.hidden) return;
+      if (unlocked && ctxNeedsResume(ctx)) resumeCtx();
+    };
+  }
 
   function getCtx() {
     if (!ctx) {
+      setPlaybackSession();
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
       try {
@@ -25,10 +137,9 @@ window.MH_AUDIO = (function () {
       sfxBus = ctx.createGain();
       sfxBus.gain.value = 1;
       sfxBus.connect(masterBus);
+      hookCtxState(ctx);
     }
-    if (ctx.state === 'suspended' && !hiddenPaused) {
-      ctx.resume().catch(() => {});
-    }
+    if (ctxNeedsResume(ctx) && !hiddenPaused) resumeCtx();
     return ctx;
   }
 
@@ -340,48 +451,123 @@ window.MH_AUDIO = (function () {
     fadeOutBus(bus, 0.12);
   }
 
-  // First user gesture unlocks audio and starts the music
-  let unlocked = false;
+  // Resume / reschedule after iOS 'suspended' or 'interrupted', or a late resume() promise.
+  function kickMusic() {
+    if (!musicEnabled || !unlocked) return;
+    if (!ctx || ctxNeedsResume(ctx)) return;
+    if (!musicPlaying) {
+      startMusic();
+      return;
+    }
+    nextBarTime = ctx.currentTime + 0.05;
+    if (!musicTimer) musicTimer = setInterval(musicTick, 180);
+    musicTick();
+  }
+
+  function resumeCtx() {
+    if (!ctx || !ctxNeedsResume(ctx)) return;
+    try {
+      const p = ctx.resume();
+      if (p && typeof p.then === 'function') {
+        p.then(function () { kickMusic(); }).catch(function () {});
+      }
+    } catch (e) { /* noop */ }
+  }
+
+  // Must run synchronously inside a user-gesture stack (touch/click/pointer).
   function unlock(skipMusic) {
+    hiddenPaused = false;
+    setPlaybackSession();
     const c = getCtx();
-    if (c && c.state === 'suspended' && !hiddenPaused) c.resume().catch(() => {});
+    playSilentBuffer(c);
+    playHtmlUnlock();
+    resumeCtx();
     if (!unlocked) {
       unlocked = true;
-      if (musicEnabled && !skipMusic) startMusic();
+      if (musicEnabled && !skipMusic && c && !ctxNeedsResume(c)) startMusic();
+    } else if (musicEnabled && !skipMusic && !musicPlaying && c && !ctxNeedsResume(c)) {
+      startMusic();
     }
   }
-  ['pointerdown', 'touchstart', 'mousedown', 'keydown', 'click'].forEach((evt) => {
-    window.addEventListener(evt, function onFirst(e) {
-      const onMusicBtn = !!(e && e.target && e.target.closest && e.target.closest('#btn-music'));
-      unlock(onMusicBtn);
-      if (unlocked && ctx && ctx.state === 'running') {
-        ['pointerdown', 'touchstart', 'mousedown', 'keydown', 'click'].forEach((e2) => window.removeEventListener(e2, onFirst, true));
-      }
-    }, true);
-  });
 
-  // Pause everything while the app is hidden / in the background
+  function onFirstGesture(e) {
+    const onMusicBtn = !!(e && e.target && e.target.closest && e.target.closest('#btn-music'));
+    unlock(onMusicBtn);
+    if (unlocked && ctx && !ctxNeedsResume(ctx)) removeGestureUnlock();
+  }
+
+  function bindGestureUnlock() {
+    for (let i = 0; i < GESTURE_EVTS.length; i++) {
+      document.addEventListener(GESTURE_EVTS[i], onFirstGesture, true);
+    }
+  }
+
+  function bindResumeHook() {
+    if (resumeHookBound) return;
+    resumeHookBound = true;
+    function resumeFromGesture() {
+      if (document.hidden) return;
+      hiddenPaused = false;
+      setPlaybackSession();
+      playHtmlUnlock();
+      resumeCtx();
+    }
+    document.addEventListener('touchstart', resumeFromGesture, true);
+    document.addEventListener('pointerdown', resumeFromGesture, true);
+    document.addEventListener('click', resumeFromGesture, true);
+  }
+
+  function removeGestureUnlock() {
+    for (let i = 0; i < GESTURE_EVTS.length; i++) {
+      document.removeEventListener(GESTURE_EVTS[i], onFirstGesture, true);
+    }
+    bindResumeHook();
+  }
+
+  bindGestureUnlock();
+  setPlaybackSession();
+  try { ensureHtmlAudio(); } catch (e0) { /* noop */ }
+
+  // Pause Web Audio while the app is hidden / in the background.
+  // Keep the silent HTML <audio> looping so iOS stays on the media channel.
   function pauseAll() {
     hiddenPaused = true;
-    if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {});
+    if (musicTimer) {
+      clearInterval(musicTimer);
+      musicTimer = null;
+    }
+    if (ctx && ctx.state === 'running') {
+      try { ctx.suspend().catch(function () {}); } catch (e) { /* noop */ }
+    }
   }
   function resumeAll() {
     hiddenPaused = false;
-    if (ctx && ctx.state === 'suspended' && unlocked) ctx.resume().catch(() => {});
+    setPlaybackSession();
+    playHtmlUnlock();
+    if (!unlocked) return;
+    if (ctx && ctxNeedsResume(ctx)) resumeCtx();
+    else kickMusic();
   }
-  document.addEventListener('visibilitychange', () => {
+  document.addEventListener('visibilitychange', function () {
     if (document.hidden) pauseAll();
     else resumeAll();
   });
   window.addEventListener('pagehide', pauseAll);
-  window.addEventListener('pageshow', () => { if (!document.hidden) resumeAll(); });
-  try {
-    const tg = window.Telegram && window.Telegram.WebApp;
-    if (tg && tg.onEvent) {
+  window.addEventListener('pageshow', function () { if (!document.hidden) resumeAll(); });
+  window.addEventListener('focus', function () { if (!document.hidden) resumeAll(); });
+
+  function bindTelegram() {
+    try {
+      const tg = window.Telegram && window.Telegram.WebApp;
+      if (!tg || !tg.onEvent || bindTelegram.done) return;
+      bindTelegram.done = true;
       tg.onEvent('deactivated', pauseAll);
       tg.onEvent('activated', resumeAll);
-    }
-  } catch (e) { /* noop */ }
+    } catch (e) { /* noop */ }
+  }
+  bindTelegram();
+  setTimeout(bindTelegram, 0);
+  setTimeout(bindTelegram, 2000);
 
   return {
     setEnabled(val) {
@@ -402,7 +588,24 @@ window.MH_AUDIO = (function () {
       return musicPlaying && !!ctx && ctx.state === 'running';
     },
     getDebug() {
-      return { state: ctx ? ctx.state : 'none', playing: musicPlaying, unlocked, hiddenPaused, track: currentTrack, trackName: (TRACKS[currentTrack] || TRACKS[0]).name };
+      let htmlState = 'none';
+      try { if (htmlAudio) htmlState = htmlAudio.paused ? 'paused' : 'playing'; } catch (e) { /* noop */ }
+      let sessionType = '';
+      try {
+        if (window.navigator && window.navigator.audioSession) {
+          sessionType = String(window.navigator.audioSession.type || '');
+        }
+      } catch (e2) { /* noop */ }
+      return {
+        state: ctx ? ctx.state : 'none',
+        playing: musicPlaying,
+        unlocked: unlocked,
+        hiddenPaused: hiddenPaused,
+        track: currentTrack,
+        trackName: (TRACKS[currentTrack] || TRACKS[0]).name,
+        htmlAudio: htmlState,
+        sessionType: sessionType,
+      };
     },
     unlock,
     startMusic,

@@ -117,6 +117,10 @@ window.MH_STORAGE = (function () {
       }
     } catch (_) {}
 
+    // Missing keys must stay ON. Never treat a legacy/partial save as muted.
+    if (typeof state.sound !== 'boolean') state.sound = true;
+    if (typeof state.music !== 'boolean') state.music = true;
+
     // 24h reset (uses the player's current daily cap, including VIP 100)
     if (state.lives <= 0 && state.depletedAt) {
       if (Date.now() - state.depletedAt >= RESET_MS) {

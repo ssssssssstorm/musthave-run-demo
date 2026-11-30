@@ -366,10 +366,10 @@
   try {
     saveState = MH_STORAGE.load();
   } catch (e) {
-    saveState = { lives: 5, maxLives: 5, bestScore: 0, gamesPlayed: 0, subscribed: false, music: true, santaHat: false, hints: {} };
+    saveState = { lives: 5, maxLives: 5, bestScore: 0, gamesPlayed: 0, subscribed: false, sound: true, music: true, santaHat: false, hints: {} };
     if (window.__MH_CRASH) { /* keep going; storage already has a memory fallback */ }
   }
-  MH_AUDIO.setEnabled(saveState.sound);
+  MH_AUDIO.setEnabled(saveState.sound !== false);
   MH_AUDIO.setMusicEnabled(saveState.music !== false);
 
   const params = new URLSearchParams(window.location.search);
