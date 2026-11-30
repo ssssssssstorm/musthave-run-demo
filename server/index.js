@@ -556,7 +556,9 @@ const server = http.createServer(async (req, res) => {
       try { await pool.query('SELECT 1'); db = true; } catch (_) {}
       let season = SEASON_ID;
       try { season = await meta.currentSeason(); } catch (_) {}
-      return send(req, res, db ? 200 : 503, { ok: db, service: 'musthave-run-api', season: season, db });
+      let botUsername = require('./meta').BOT_USERNAME;
+      try { botUsername = await require('./telegram-bot').getBotUsername(); } catch (_) {}
+      return send(req, res, db ? 200 : 503, { ok: db, service: 'musthave-run-api', season: season, db, botUsername: botUsername });
     }
     if (url.pathname === '/api/session' && req.method === 'POST') return await sessionApi.handleSession(req, res, { readJson, send, validateInitData, rateLimit, clientIp });
     if (url.pathname === '/api/sub/check' && req.method === 'POST') return await sessionApi.handleSubCheck(req, res, { readJson, send, validateInitData, rateLimit, clientIp });

@@ -107,16 +107,27 @@ Upload the contents of `musthave-run/` as-is (no build command needed):
 Telegram Mini Apps require **HTTPS** (all three hosts provide HTTPS automatically).
 
 ## Hook Into a Telegram Bot via BotFather
+
+Referral links use `https://t.me/musthave_run_bot?startapp=ref_<tg_id>`. That form opens the **Main Mini App** and passes `start_param` — it does **not** require a `/newapp` short name (`t.me/bot/appname`).
+
+Exact steps (current Telegram docs, [Mini Apps](https://core.telegram.org/bots/webapps)):
+
 1. Open `@BotFather` in Telegram.
-2. Create or pick a bot (`/newbot` or `/mybots`).
-3. Run `/newapp` (or Bot Settings → Menu Button → Configure Menu Button):
-   - Paste your HTTPS URL (e.g. `https://musthave-run.vercel.app`).
-4. Share the direct Mini App link: `https://t.me/<your_bot_username>/<app_short_name>`.
+2. `/mybots` → **@musthave_run_bot**.
+3. **Bot Settings** → **Configure Mini App** → **Enable Mini App**.
+4. Set the Web App URL to `https://ssssssssstorm.github.io/musthave-run-demo/` (the same URL as the chat menu button).
+5. After that, `https://t.me/musthave_run_bot?startapp` and `https://t.me/musthave_run_bot?startapp=ref_<id>` open the game. The payload arrives as `Telegram.WebApp.initDataUnsafe.start_param` and `tgWebAppStartParam`.
+
+`/newapp` is only needed if you also want a named direct link like `https://t.me/musthave_run_bot/<short_name>`. The in-game invite link does not use a short name.
+
+The API also sets the chat menu button («Играть 🎮»), webhook, commands, and descriptions on boot after a token change + restart.
+
+Also add **@musthave_run_bot** as an **admin** of `@musthavetobacco` so the subscription gate can call `getChatMember`.
 
 ## Subscription, referrals, admin
 
 - **Channel gate** (`@musthavetobacco`): `POST /api/session` and `POST /api/sub/check` validate `initData` and call `getChatMember`. Passing statuses: `member`, `administrator`, `creator`, and `restricted` with `is_member`. Cache ~10 minutes. `/api/score` rejects `not_subscribed` when the gate is active. If Telegram returns “member list is inaccessible” / chat not found (bot is not a channel admin), the gate **fails open** and the admin panel shows `gate not active: bot not admin`. Toggle: admin → Настройки.
 - **Daily run cap**: `(VIP ? 100 : 5) + slack(1) + score bonus lives on accepted 24h runs + life grants in the last 24h` (referral + admin grants).
-- **Referrals**: share `https://t.me/tetsbot9145_bot?startapp=ref_<tg_id>` (also `/start ref_<id>` via the webhook). A **new** invitee (no prior runs, not self) who passes the gate (when active) credits the inviter +1 life, applied on the inviter’s next session. One referral per invitee, max 10 referral lives per inviter per 24h. `/start` users are stored for broadcast.
+- **Referrals**: share `https://t.me/musthave_run_bot?startapp=ref_<tg_id>` (username also comes from server `getMe` / `/api/session.botUsername`; also `/start ref_<id>` via the webhook). A **new** invitee (no prior runs, not self) who passes the gate (when active) credits the inviter +1 life, applied on the inviter’s next session. One referral per invitee, max 10 referral lives per inviter per 24h. `/start` users are stored for broadcast.
 - **Admin panel**: `https://ssssssssstorm.github.io/musthave-run-demo/admin.html` or `https://musthave-run-api.onrender.com/admin.html`. Login: Telegram initData for usernames `ttvwraithh`, `pnkmnmr`, `musthave_pinkman`, **or** a password. To enable password login, set `ADMIN_PASSWORD` yourself in the Render dashboard (musthave-run-api → Environment) — do not put it in chat or the repo. The server never generates or displays this password.
 - **VIP list** lives in the `vip_usernames` table (seeded with the previous hardcoded names) and can be toggled per player in the admin panel.

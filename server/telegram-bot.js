@@ -7,6 +7,9 @@ const crypto = require('crypto');
 
 const MENU_URL = process.env.MENU_BUTTON_URL || 'https://ssssssssstorm.github.io/musthave-run-demo/';
 const PUBLIC_API = (process.env.API_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || 'https://musthave-run-api.onrender.com').replace(/\/+$/, '');
+const DEFAULT_BOT_USERNAME = 'musthave_run_bot';
+const BOT_DISPLAY_NAME = 'MUSTHAVE RUN 🐾';
+
 
 const START_HTML = [
   'MUSTHAVE RUN 😍',
@@ -137,11 +140,29 @@ async function getChatMember(chatId, userId) {
 let cachedMe = null;
 async function getMe() {
   if (process.env.MH_TG_STUB === '1') {
-    return { ok: true, result: { id: 1, username: 'tetsbot9145_bot' } };
+    return { ok: true, result: { id: 1, username: DEFAULT_BOT_USERNAME } };
   }
   if (cachedMe && cachedMe.ok) return cachedMe;
   cachedMe = await tg('getMe');
   return cachedMe;
+}
+
+function normalizeBotUsername(raw) {
+  return String(raw || '').trim().replace(/^@+/, '');
+}
+
+async function getBotUsername() {
+  try {
+    const me = await getMe();
+    const u = me && me.ok && me.result && me.result.username;
+    const name = normalizeBotUsername(u);
+    if (name) return name;
+  } catch (_) {}
+  return DEFAULT_BOT_USERNAME;
+}
+
+function invalidateMe() {
+  cachedMe = null;
 }
 
 async function handleWebhook(req, res, readJson) {
@@ -193,6 +214,8 @@ async function syncBot() {
     console.log('[tg] skipped no_token');
     return { ok: false, reason: 'no_token' };
   }
+  invalidateMe();
+  const username = await getBotUsername();
   const hookUrl = PUBLIC_API + '/api/tg/webhook/' + sec.pathKey;
   const setW = await tg('setWebhook', {
     url: hookUrl,
@@ -203,18 +226,51 @@ async function syncBot() {
   const info = await tg('getWebhookInfo', null, sec.token);
   const desc = await tg('setMyDescription', { description: LONG_DESC }, sec.token);
   const shortD = await tg('setMyShortDescription', { short_description: SHORT_DESC }, sec.token);
+  const nameRes = await tg('setMyName', { name: BOT_DISPLAY_NAME }, sec.token);
+  const cmds = await tg('setMyCommands', {
+    commands: [{ command: 'start', description: 'Играть в MUSTHAVE RUN' }],
+  }, sec.token);
+  let menu = { set_ok: false, get_ok: false, type: '', text: '', url: '' };
+  try {
+    const menuMod = require('./set-menu-button');
+    const mr = await menuMod.syncMenuButton();
+    const got = (mr && mr.got) || {};
+    menu = {
+      set_ok: !!(mr && mr.setRes && mr.setRes.ok),
+      get_ok: !!(mr && mr.getRes && mr.getRes.ok),
+      type: got.type || '',
+      text: got.text || '',
+      url: got.url || '',
+    };
+  } catch (e) {
+    console.error('[menu] failed', e && e.message);
+  }
   const infoUrl = info && info.result && info.result.url ? String(info.result.url) : '';
   const pathOk = infoUrl.indexOf('/api/tg/webhook/') !== -1 && infoUrl.indexOf(sec.pathKey) !== -1;
   const lastErr = (info && info.result && info.result.last_error_message) || '';
-  console.log('[tg] webhook set_ok=' + !!setW.ok +
+  const menuOk = !!(menu.set_ok && menu.url);
+  console.log('[tg] bot=@' + username +
+    ' webhook set_ok=' + !!setW.ok +
     (setW.description ? ' set_desc=' + String(setW.description).slice(0, 80) : '') +
     ' get_ok=' + !!info.ok +
     ' path_ok=' + pathOk +
     ' pending=' + ((info.result && info.result.pending_update_count) || 0) +
     (lastErr ? ' last_err=' + String(lastErr).slice(0, 80) : '') +
     ' desc_ok=' + !!desc.ok +
-    ' short_ok=' + !!shortD.ok);
-  return { ok: !!(setW.ok && pathOk), pathOk };
+    ' short_ok=' + !!shortD.ok +
+    ' name_ok=' + !!nameRes.ok +
+    ' commands_ok=' + !!cmds.ok +
+    ' menu_ok=' + menuOk +
+    (menu.text ? ' menu_text=' + String(menu.text).slice(0, 24) : ''));
+  return {
+    ok: !!(setW.ok && pathOk && menuOk),
+    pathOk,
+    username,
+    commandsOk: !!cmds.ok,
+    descOk: !!desc.ok,
+    shortOk: !!shortD.ok,
+    menu: menu,
+  };
 }
 
 async function webhookStatus() {
@@ -225,6 +281,17 @@ async function webhookStatus() {
   try { host = url ? new URL(url).host : ''; } catch (_) {}
   const sec = secrets();
   const pathOk = !!(sec && url.indexOf('/api/tg/webhook/' + sec.pathKey) !== -1);
+  const username = await getBotUsername();
+  let menu = { type: '', text: '', url: '' };
+  try {
+    const raw = await tg('getChatMenuButton');
+    const mr = raw && raw.result ? raw.result : {};
+    menu = {
+      type: mr.type || '',
+      text: mr.text || '',
+      url: mr.web_app && mr.web_app.url ? mr.web_app.url : '',
+    };
+  } catch (_) {}
   return {
     ok: !!info.ok,
     host,
@@ -233,6 +300,8 @@ async function webhookStatus() {
     lastError: r.last_error_message || '',
     lastErrorAt: r.last_error_date || 0,
     maxConnections: r.max_connections || 0,
+    botUsername: username,
+    menu: menu,
   };
 }
 
@@ -250,5 +319,9 @@ module.exports = {
   sendChatMessage,
   getChatMember,
   getMe,
+  getBotUsername,
+  invalidateMe,
+  DEFAULT_BOT_USERNAME,
+  BOT_DISPLAY_NAME,
   secrets,
 };

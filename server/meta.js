@@ -12,7 +12,7 @@ const CHANNEL = {
   url: 'https://t.me/musthavetobacco',
   chatId: '@musthavetobacco',
 };
-const BOT_USERNAME = 'tetsbot9145_bot';
+const BOT_USERNAME = 'musthave_run_bot'; // fallback if getMe is unavailable
 
 const SCHEMA_EXTRA = `
 CREATE TABLE IF NOT EXISTS settings (

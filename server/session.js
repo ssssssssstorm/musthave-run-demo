@@ -2,6 +2,7 @@
 'use strict';
 
 const { REF_DAILY_CAP, BOT_USERNAME, DEFAULT_LIVES, VIP_LIVES } = require('./meta');
+const tgBot = require('./telegram-bot');
 
 function parseRef(raw) {
   if (!raw || typeof raw !== 'string') return null;
@@ -250,9 +251,10 @@ function createSession(pool, meta, gate) {
         },
         referral: {
           invited: stats.invited,
-          link: 'https://t.me/' + BOT_USERNAME + '?startapp=ref_' + u.id,
+          link: 'https://t.me/' + (await tgBot.getBotUsername()) + '?startapp=ref_' + u.id,
           applied: ref && ref.ok && ref.credited ? true : undefined,
         },
+        botUsername: await tgBot.getBotUsername(),
         maxLives: vip ? VIP_LIVES : DEFAULT_LIVES,
       });
     } catch (e) {

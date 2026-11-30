@@ -5,7 +5,7 @@
 const https = require('https');
 
 const MENU_URL = process.env.MENU_BUTTON_URL || 'https://ssssssssstorm.github.io/musthave-run-demo/';
-const MENU_TEXT = process.env.MENU_BUTTON_TEXT || 'Играть';
+const MENU_TEXT = process.env.MENU_BUTTON_TEXT || 'Играть 🎮';
 
 function tg(method, body) {
   const token = process.env.TELEGRAM_BOT_TOKEN || '';

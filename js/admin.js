@@ -484,6 +484,20 @@
       if (g.botAdminError && !g.botAdmin) lines.push('Ошибка: ' + g.botAdminError);
       $('gate-box').innerHTML = '<p>' + lines.map(esc).join('<br/>') + '</p>';
     });
+    get('/api/admin/tgstatus').then(function (r) {
+      const box = $('bot-box');
+      if (!box) return;
+      const d = r.data || {};
+      const w = d.webhook || {};
+      const m = w.menu || {};
+      const lines = [
+        'Бот: @' + (w.botUsername || d.botUsername || '—'),
+        'Webhook: ' + (w.pathSet ? ('ok, ' + (w.host || '')) : 'не настроен'),
+        w.lastError ? ('Последняя ошибка webhook: ' + w.lastError) : ('Очередь webhook: ' + (w.pending || 0)),
+        'Menu button: ' + (m.type || '—') + (m.text ? (' «' + m.text + '»') : '') + (m.url ? (' → ' + m.url) : '')
+      ];
+      box.innerHTML = '<p>' + lines.map(esc).join('<br/>') + '</p>';
+    });
     get('/api/admin/vips').then(function (r) {
       if (r.data && r.data.ok) $('vip-list').textContent = (r.data.usernames || []).join(', ');
     });

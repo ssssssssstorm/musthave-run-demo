@@ -37,7 +37,7 @@ window.MH_TG = (function () {
   const CONFIG = {
     channelUsername: 'musthavetobacco',
     channelUrl: 'https://t.me/musthavetobacco',
-    botUsername: 'tetsbot9145_bot',
+    botUsername: 'musthave_run_bot',
     subscriptionApi: null,
     apiBases: resolveApiBases(),
     apiBaseUrl: resolveApiBases()[0] || null,
@@ -318,6 +318,12 @@ window.MH_TG = (function () {
     } catch (_) { return ''; }
   }
 
+  function setBotUsername(name) {
+    const n = String(name || '').trim().replace(/^@+/, '');
+    if (n) CONFIG.botUsername = n;
+    return CONFIG.botUsername;
+  }
+
   function referralLink(userId) {
     const id = userId || (getUser() && getUser().id);
     if (!id || id === 'demo-player') return '';
@@ -391,6 +397,7 @@ window.MH_TG = (function () {
     openTelegramLink,
     getStartParam,
     referralLink,
+    setBotUsername,
     shareReferral,
     openSession,
     checkSubscription,

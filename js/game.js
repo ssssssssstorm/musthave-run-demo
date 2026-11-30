@@ -350,6 +350,7 @@
           MH_STORAGE.save(saveState);
         }
       }
+      if (r.botUsername && MH_TG.setBotUsername) MH_TG.setBotUsername(r.botUsername);
       if (r.referral) {
         serverMeta.invited = r.referral.invited || 0;
         serverMeta.referralLink = r.referral.link || '';
