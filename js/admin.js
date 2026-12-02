@@ -24,6 +24,8 @@
   let actor = '';
   let seasonsCache = [];
   let boardSeasonPref = '';
+  let boardReqId = 0;
+  let ignoreSeasonChange = false;
   let mailConfirm = '';
   let mailText = '';
   let mailTimer = 0;
@@ -272,14 +274,26 @@
     });
   }
 
+  function seasonIdOf(v) {
+    if (v == null || typeof v === 'object') return '';
+    const s = String(v).trim();
+    return /^[0-9]+$/.test(s) ? s : '';
+  }
+
   function fillSeasonSelect(sel, selected) {
     if (!sel) return;
-    const chosen = selected || sel.value || boardSeasonPref || (seasonsCache[0] && seasonsCache[0].id);
-    sel.innerHTML = seasonsCache.map(function (s) {
-      const label = 'Сезон #' + s.id + (s.ended_at ? ' (архив)' : ' (текущий)');
+    const chosen = seasonIdOf(selected) || seasonIdOf(sel.value) || seasonIdOf(boardSeasonPref) || (seasonsCache[0] ? String(seasonsCache[0].id) : '');
+    const html = seasonsCache.map(function (s) {
+      const label = 'Сезон #' + s.id + (s.ended_at ? ' • архив' : ' • текущий');
       return '<option value="' + s.id + '"' + (String(s.id) === String(chosen) ? ' selected' : '') + '>' + esc(label) + '</option>';
     }).join('');
-    if (chosen) sel.value = String(chosen);
+    ignoreSeasonChange = true;
+    try {
+      if (sel.innerHTML !== html) sel.innerHTML = html;
+      if (chosen) sel.value = String(chosen);
+    } finally {
+      ignoreSeasonChange = false;
+    }
   }
 
   function seasonMeta(id) {
@@ -320,13 +334,16 @@
   }
 
   function loadBoard(forceSeason) {
-    if (forceSeason != null && forceSeason !== '') boardSeasonPref = String(forceSeason);
-    else if ($('board-season') && $('board-season').value) boardSeasonPref = $('board-season').value;
+    const forced = seasonIdOf(forceSeason);
+    if (forced) boardSeasonPref = forced;
+    else if ($('board-season') && seasonIdOf($('board-season').value)) boardSeasonPref = seasonIdOf($('board-season').value);
+    const reqId = ++boardReqId;
     loadSeasonsThen(function (cur) {
-      const want = boardSeasonPref || cur;
+      if (reqId !== boardReqId) return;
+      const want = seasonIdOf(boardSeasonPref) || seasonIdOf(cur);
       fillSeasonSelect($('board-season'), want);
-      if (want) $('board-season').value = String(want);
-      boardSeasonPref = $('board-season').value || boardSeasonPref;
+      if (want && $('board-season')) $('board-season').value = String(want);
+      boardSeasonPref = seasonIdOf($('board-season') && $('board-season').value) || want;
       const q = ($('board-q').value || '').trim();
       const season = boardSeasonPref;
       const meta = seasonMeta(season) || {};
@@ -338,13 +355,18 @@
         total: meta.players,
         best: meta.best,
       });
-      get('/api/admin/leaderboard?limit=100&q=' + encodeURIComponent(q) + '&season=' + encodeURIComponent(season)).then(function (r) {
+      const path = '/api/admin/leaderboard?limit=100&q=' + encodeURIComponent(q) + '&season=' + encodeURIComponent(season);
+      get(path).then(function (r) {
+        if (reqId !== boardReqId) return;
         const body = $('board-body');
         if (!(r.data && r.data.ok)) { body.innerHTML = '<tr><td colspan="5">Не удалось загрузить рейтинг</td></tr>'; return; }
-        if (r.data.season) boardSeasonPref = String(r.data.season);
-        if ($('board-season') && r.data.season) $('board-season').value = String(r.data.season);
+        // Never let a mismatched/stale payload rewind the dropdown to the current season.
+        if (season && r.data.season != null && String(r.data.season) !== String(season)) {
+          body.innerHTML = '<tr><td colspan="5">Сервер вернул сезон #' + esc(r.data.season) + ' вместо #' + esc(season) + '. Нажми Найти ещё раз.</td></tr>';
+          return;
+        }
         updateBoardHeading({
-          season: r.data.season,
+          season: season || r.data.season,
           name: r.data.name || meta.name,
           endedAt: r.data.endedAt || meta.ended_at,
           current: r.data.current,
@@ -623,7 +645,7 @@
     const t = e.target.closest ? e.target.closest('.tab') : null;
     if (t) setTab(t.getAttribute('data-tab'));
   });
-  $('btn-board').addEventListener('click', loadBoard);
+  $('btn-board').addEventListener('click', function () { loadBoard(); });
   $('board-q').addEventListener('keydown', function (e) { if (e.key === 'Enter') loadBoard(); });
   $('btn-players').addEventListener('click', loadPlayers);
   $('players-q').addEventListener('keydown', function (e) { if (e.key === 'Enter') loadPlayers(); });
@@ -671,8 +693,11 @@
   });
   if ($('board-season')) {
     $('board-season').addEventListener('change', function () {
-      boardSeasonPref = this.value;
-      loadBoard(this.value);
+      if (ignoreSeasonChange) return;
+      const id = seasonIdOf(this.value);
+      if (!id) return;
+      boardSeasonPref = id;
+      loadBoard(id);
     });
   }
   if ($('btn-board-export')) {

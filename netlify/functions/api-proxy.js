@@ -58,8 +58,15 @@ exports.handler = async function (event) {
   if (!path) {
     return { statusCode: 404, headers: Object.assign({ 'Content-Type': 'application/json' }, cors), body: JSON.stringify({ ok: false, error: 'not_found' }) };
   }
-  let qs = event.rawQuery;
-  if (qs == null) {
+  let qs = '';
+  if (event.rawUrl) {
+    try {
+      const search = new URL(event.rawUrl).search || '';
+      if (search.length > 1) qs = search.slice(1);
+    } catch (_) {}
+  }
+  if (!qs && event.rawQuery) qs = event.rawQuery;
+  if (!qs) {
     const params = event.queryStringParameters || {};
     qs = Object.keys(params).map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(params[k] == null ? '' : params[k])).join('&');
   }

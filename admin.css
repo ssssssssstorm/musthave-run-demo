@@ -123,3 +123,5 @@ tr.prize td { font-weight: 700; }
 tr.top4, tr.top5 { background: #FFE4EA; }
 .badge.prize { background: var(--pineapple); color: var(--ink); }
 #board-sub { margin: 0 0 8px; }
+
+#admin-build { opacity: 0.55; font-size: 10px; }

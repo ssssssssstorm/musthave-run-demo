@@ -526,7 +526,7 @@ function handleStatic(req, res, pathname) {
   const ext = path.extname(full);
   res.writeHead(200, {
     'Content-Type': STATIC_MIME[ext] || 'application/octet-stream',
-    'Cache-Control': pathname.indexOf('.html') !== -1 ? 'no-store' : 'public, max-age=3600',
+    'Cache-Control': (pathname.indexOf('.html') !== -1 || pathname.indexOf('/admin') !== -1 || pathname.indexOf('/js/admin') !== -1) ? 'no-store' : 'public, max-age=3600',
     'X-Content-Type-Options': 'nosniff',
   });
   fs.createReadStream(full).pipe(res);
