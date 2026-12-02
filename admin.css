@@ -118,3 +118,8 @@ tr.top3 { background: #FFE0C8; }
 .danger-card { border-color: #C43B5A; background: #FFE4EA; }
 .danger-card h2 { color: #8B1230; }
 .confirm-box input { width: 100%; margin-top: 4px; }
+
+tr.prize td { font-weight: 700; }
+tr.top4, tr.top5 { background: #FFE4EA; }
+.badge.prize { background: var(--pineapple); color: var(--ink); }
+#board-sub { margin: 0 0 8px; }

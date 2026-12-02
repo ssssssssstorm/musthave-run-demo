@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>MUSTHAVE RUN — Админка</title>
-  <link rel="stylesheet" href="admin.css?v=12" />
+  <link rel="stylesheet" href="admin.css?v=13" />
   <script>
   (function () {
     try {
@@ -77,11 +77,13 @@
 
       <section id="tab-board" class="hidden">
         <div class="card">
-          <h2>Онлайн-рейтинг</h2>
+          <h2 id="board-title">Онлайн-рейтинг</h2>
+          <p class="muted" id="board-sub"></p>
           <div class="row">
             <input id="board-q" type="search" placeholder="Поиск: ник, имя, id" />
             <select id="board-season"></select>
             <button id="btn-board" type="button">Найти</button>
+            <button id="btn-board-export" class="ghost" type="button">Скачать CSV</button>
           </div>
           <div style="overflow:auto;margin-top:10px">
             <table>
@@ -202,6 +204,6 @@
   </div>
 
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
-  <script src="js/admin.js?v=12"></script>
+  <script src="js/admin.js?v=13"></script>
 </body>
 </html>

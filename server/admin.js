@@ -172,7 +172,8 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
   }
 
   async function leaderboard(season, q, limit) {
-    season = season || await meta.currentSeason();
+    const current = await meta.currentSeason();
+    season = season || current;
     limit = Math.max(1, Math.min(200, limit || 50));
     const params = [season, limit];
     let where = 'b.season_id = $1';
@@ -192,8 +193,22 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
        LIMIT $2`,
       params
     );
+    const info = await pool.query(
+      `SELECT s.id, s.name, s.started_at, s.ended_at,
+              (SELECT COUNT(*)::int FROM best_scores b WHERE b.season_id = s.id) AS total,
+              (SELECT COALESCE(MAX(best_score),0)::int FROM best_scores b WHERE b.season_id = s.id) AS best
+       FROM seasons s WHERE s.id = $1`,
+      [season]
+    );
+    const metaRow = info.rows[0] || {};
     return {
       season,
+      current: season === current,
+      name: metaRow.name || ('Сезон #' + season),
+      startedAt: metaRow.started_at || null,
+      endedAt: metaRow.ended_at || null,
+      total: metaRow.total || 0,
+      best: metaRow.best || 0,
       top: r.rows.map((row, i) => ({
         rank: i + 1,
         id: String(row.tg_id),

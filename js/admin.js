@@ -23,6 +23,7 @@
   try { token = sessionStorage.getItem(TOKEN_KEY) || ''; } catch (_) {}
   let actor = '';
   let seasonsCache = [];
+  let boardSeasonPref = '';
   let mailConfirm = '';
   let mailText = '';
   let mailTimer = 0;
@@ -271,12 +272,42 @@
     });
   }
 
-  function fillSeasonSelect(sel, current) {
+  function fillSeasonSelect(sel, selected) {
     if (!sel) return;
-    const cur = current || (seasonsCache[0] && seasonsCache[0].id);
+    const chosen = selected || sel.value || boardSeasonPref || (seasonsCache[0] && seasonsCache[0].id);
     sel.innerHTML = seasonsCache.map(function (s) {
-      return '<option value="' + s.id + '"' + (String(s.id) === String(cur) ? ' selected' : '') + '>Сезон #' + s.id + (s.ended_at ? ' (архив)' : '') + '</option>';
+      const label = 'Сезон #' + s.id + (s.ended_at ? ' (архив)' : ' (текущий)');
+      return '<option value="' + s.id + '"' + (String(s.id) === String(chosen) ? ' selected' : '') + '>' + esc(label) + '</option>';
     }).join('');
+    if (chosen) sel.value = String(chosen);
+  }
+
+  function seasonMeta(id) {
+    for (let i = 0; i < seasonsCache.length; i++) {
+      if (String(seasonsCache[i].id) === String(id)) return seasonsCache[i];
+    }
+    return null;
+  }
+
+  function updateBoardHeading(info) {
+    const title = $('board-title') || document.querySelector('#tab-board h2');
+    const sub = $('board-sub');
+    if (!info) {
+      if (title) title.textContent = 'Онлайн-рейтинг';
+      if (sub) sub.textContent = '';
+      return;
+    }
+    const id = info.season || info.id;
+    const name = info.name || ('Сезон #' + id);
+    const closed = info.endedAt || info.ended_at;
+    const isCur = info.current === true || (!closed && info.current !== false);
+    const status = closed ? ('архив • закрыт ' + fmtTime(closed)) : (isCur ? 'текущий • открыт' : 'архив');
+    if (title) title.textContent = name + ' • ' + status;
+    const parts = [];
+    if (info.total != null) parts.push(info.total + ' игроков');
+    if (info.best != null) parts.push('рекорд ' + info.best);
+    parts.push('топ-5 выделены');
+    if (sub) sub.textContent = parts.join(' • ');
   }
 
   function loadSeasonsThen(cb) {
@@ -288,23 +319,49 @@
     });
   }
 
-  function loadBoard() {
+  function loadBoard(forceSeason) {
+    if (forceSeason != null && forceSeason !== '') boardSeasonPref = String(forceSeason);
+    else if ($('board-season') && $('board-season').value) boardSeasonPref = $('board-season').value;
     loadSeasonsThen(function (cur) {
-      fillSeasonSelect($('board-season'), cur);
+      const want = boardSeasonPref || cur;
+      fillSeasonSelect($('board-season'), want);
+      if (want) $('board-season').value = String(want);
+      boardSeasonPref = $('board-season').value || boardSeasonPref;
       const q = ($('board-q').value || '').trim();
-      const season = $('board-season').value;
+      const season = boardSeasonPref;
+      const meta = seasonMeta(season) || {};
+      updateBoardHeading({
+        season: season,
+        name: meta.name,
+        ended_at: meta.ended_at,
+        current: String(season) === String(cur),
+        total: meta.players,
+        best: meta.best,
+      });
       get('/api/admin/leaderboard?limit=100&q=' + encodeURIComponent(q) + '&season=' + encodeURIComponent(season)).then(function (r) {
         const body = $('board-body');
-        if (!(r.data && r.data.ok)) { body.innerHTML = ''; return; }
+        if (!(r.data && r.data.ok)) { body.innerHTML = '<tr><td colspan="5">Не удалось загрузить рейтинг</td></tr>'; return; }
+        if (r.data.season) boardSeasonPref = String(r.data.season);
+        if ($('board-season') && r.data.season) $('board-season').value = String(r.data.season);
+        updateBoardHeading({
+          season: r.data.season,
+          name: r.data.name || meta.name,
+          endedAt: r.data.endedAt || meta.ended_at,
+          current: r.data.current,
+          total: r.data.total != null ? r.data.total : meta.players,
+          best: r.data.best != null ? r.data.best : meta.best,
+        });
         body.innerHTML = r.data.top.map(function (row) {
-          const cls = row.rank <= 3 ? 'top' + row.rank : '';
-          const badges = (row.vip ? '<span class="badge vip">VIP</span>' : '') +
+          const prize = row.rank <= 5;
+          const cls = (prize ? ('prize top' + row.rank) : '');
+          const badges = (prize ? '<span class="badge prize">ТОП-5</span>' : '') +
+            (row.vip ? '<span class="badge vip">VIP</span>' : '') +
             (row.banned ? '<span class="badge ban">BAN</span>' : '') +
             (row.subscribed ? '<span class="badge sub">SUB</span>' : '');
           return '<tr class="clickable ' + cls + '" data-id="' + esc(row.id) + '"><td>' + row.rank + '</td><td>' +
             esc(nameOf(row)) + ' ' + badges + '</td><td>' + esc(row.score) + '</td><td>' + esc(row.runs) +
             '</td><td><button type="button" data-id="' + esc(row.id) + '">Карточка</button></td></tr>';
-        }).join('') || '<tr><td colspan="5">Пусто</td></tr>';
+        }).join('') || '<tr><td colspan="5">В этом сезоне пока нет игроков</td></tr>';
       });
     });
   }
@@ -514,8 +571,8 @@
     post('/api/admin/vips', { username: name, vip: add }).then(function () { loadSettings(); });
   }
 
-  function exportCsv() {
-    const season = $('export-season').value;
+  function exportCsv(seasonOverride) {
+    const season = seasonOverride || $('export-season').value;
     get('/api/admin/export?season=' + encodeURIComponent(season)).then(function (r) {
       if (!r.csv) { alert('Не удалось скачать'); return; }
       const blob = new Blob([r.csv], { type: 'text/csv;charset=utf-8' });
@@ -600,9 +657,29 @@
   });
   $('btn-full-reset-yes').addEventListener('click', doFullReset);
   $('seasons-list').addEventListener('click', function (e) {
-    const s = e.target.getAttribute('data-season');
-    if (s) { $('board-season').value = s; setTab('board'); }
+    let n = e.target;
+    let s = '';
+    while (n && n !== document) {
+      if (n.getAttribute && n.getAttribute('data-season')) { s = n.getAttribute('data-season'); break; }
+      n = n.parentNode;
+    }
+    if (s) {
+      boardSeasonPref = s;
+      if ($('board-season')) $('board-season').value = s;
+      setTab('board');
+    }
   });
+  if ($('board-season')) {
+    $('board-season').addEventListener('change', function () {
+      boardSeasonPref = this.value;
+      loadBoard(this.value);
+    });
+  }
+  if ($('btn-board-export')) {
+    $('btn-board-export').addEventListener('click', function () {
+      exportCsv($('board-season') && $('board-season').value);
+    });
+  }
   $('btn-gate-on').addEventListener('click', function () { setGate(true); });
   $('btn-gate-off').addEventListener('click', function () { setGate(false); });
   $('btn-vip-add').addEventListener('click', function () { vipEdit(true); });
