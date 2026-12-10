@@ -150,13 +150,31 @@
   // Features unlock progressively (run seconds) so the early game stays calm
   const UNLOCK = { combo: 0, tramp: 15, golden: 20, magnet: 25, bird: 30, shield: 35, rain: 40, smoke: 50 };
 
-  // Earthquake: every QUAKE_EVERY points a short warning, then a gentle sway of the world layer.
-  // Purely visual (hitboxes and physics are untouched); the HUD and banners never move.
+  // Earthquake: every QUAKE_EVERY points a short warning, then a strong, irregular shake of the world layer.
+  // Purely visual (hitboxes and physics are untouched); the HUD, banners and the warning never move.
   const QUAKE_EVERY = 2000;
-  const QUAKE_WARN = 1.3;       // seconds of warning text before the sway starts
-  const QUAKE_DUR = 2.6;        // seconds of sway
-  const QUAKE_AMP_X = 2;        // max horizontal offset, logical px
-  const QUAKE_AMP_Y = 1;        // max vertical offset, logical px
+  const QUAKE_WARN = 1.3;       // seconds of warning text before the shake starts
+  const QUAKE_DUR = 6.6;        // seconds of shake
+  const QUAKE_IN = 0.5;         // ease-in ramp, seconds
+  const QUAKE_OUT = 0.9;        // ease-out ramp, seconds
+  const QUAKE_AMP_X = 9;        // max horizontal offset, logical px
+  const QUAKE_AMP_Y = 5;        // max vertical offset, logical px
+  const QUAKE_AMP_ROT = 1.2;    // max rotation, degrees
+  // prefers-reduced-motion: a gentler shake, no rotation, no pebbles
+  const QUAKE_REDUCED_AMP_X = 2;
+  const QUAKE_REDUCED_AMP_Y = 1;
+  // sharper kicks on top of the layered sines: [time, x, y, rotation] weights
+  const QUAKE_KICKS = [
+    [1.10,  1.0, -0.6,  0.8],
+    [2.35, -0.9,  0.7, -0.7],
+    [3.40,  1.0,  0.8,  1.0],
+    [4.50, -1.0, -0.6, -0.9],
+    [5.50,  0.8,  0.5,  0.6],
+  ];
+  // Overscan padding around the world snapshot (logical px) so the shifted / rotated world never shows an edge gap.
+  // The padding is filled by stretching the outermost row / column of the world.
+  const QUAKE_PAD_X = 18;
+  const QUAKE_PAD_Y = 12;
   const RAIN_DUR = 4.6;
   const MAGNET_DUR = 5;
   const MAGNET_R = 78;
@@ -1627,22 +1645,99 @@
       if (Math.random() < 0.5) spawnDust(Math.random() * W, GROUND_Y, 1, 1.4);
     }
   }
-  // integer pixel offset of the world layer (zero outside the sway, on death and with reduced motion)
+  function quakeSmooth(x) {
+    x = Math.max(0, Math.min(1, x));
+    return x * x * (3 - 2 * x);
+  }
+  function quakeEnvelope(t) {
+    return Math.min(quakeSmooth(t / QUAKE_IN), quakeSmooth((QUAKE_DUR - t) / QUAKE_OUT));
+  }
+  function quakeKickShape(t, t0) {
+    const u = (t - t0) / 0.07;
+    return Math.exp(-u * u * 0.5) * Math.cos(u * 2.2);
+  }
+  // raw waveform (before normalising to the amplitudes above)
+  function quakeRaw(t) {
+    let x = 0.50 * Math.sin(t * 17.0 + 0.3) + 0.28 * Math.sin(t * 29.0 + 1.7) + 0.14 * Math.sin(t * 9.3 + 2.4);
+    let y = 0.50 * Math.sin(t * 23.0 + 1.1) + 0.26 * Math.sin(t * 37.0 + 0.2) + 0.14 * Math.sin(t * 12.1);
+    let r = 0.55 * Math.sin(t * 11.0 + 2.0) + 0.25 * Math.sin(t * 19.0 + 0.6);
+    for (const k of QUAKE_KICKS) {
+      const s = quakeKickShape(t, k[0]);
+      x += 0.45 * k[1] * s;
+      y += 0.45 * k[2] * s;
+      r += 0.40 * k[3] * s;
+    }
+    return [x, y, r];
+  }
+  // normalise so each component peaks at 1 over the shake, whatever the kick weights are
+  const QUAKE_NORM = (function () {
+    const m = [1e-6, 1e-6, 1e-6];
+    for (let t = 0; t <= QUAKE_DUR; t += 1 / 240) {
+      const v = quakeRaw(t);
+      for (let i = 0; i < 3; i++) m[i] = Math.max(m[i], Math.abs(v[i]));
+    }
+    return m;
+  })();
+  // world layer transform (null outside the shake, on death): integer dx/dy in logical px, rotation in radians
   function quakeOffset() {
     const q = WORLD.quake;
-    if (!q || q.phase !== 'run' || q.reduced || mode !== 'playing' || WORLD.hitFreeze > 0) return null;
+    if (!q || q.phase !== 'run' || mode !== 'playing' || WORLD.hitFreeze > 0) return null;
     const t = q.t;
-    const env = Math.max(0, Math.min(1, t / 0.45, (QUAKE_DUR - t) / 0.7));
-    const dx = Math.round(env * (QUAKE_AMP_X * 0.65 * Math.sin(t * 11) + QUAKE_AMP_X * 0.35 * Math.sin(t * 23 + 1)));
-    const dy = Math.round(env * QUAKE_AMP_Y * Math.sin(t * 17 + 0.5));
-    return (dx || dy) ? { dx, dy } : null;
+    const env = quakeEnvelope(t);
+    if (env <= 0) return null;
+    const v = quakeRaw(t);
+    const ax = q.reduced ? QUAKE_REDUCED_AMP_X : QUAKE_AMP_X;
+    const ay = q.reduced ? QUAKE_REDUCED_AMP_Y : QUAKE_AMP_Y;
+    const dx = Math.round(env * ax * v[0] / QUAKE_NORM[0]);
+    const dy = Math.round(env * ay * v[1] / QUAKE_NORM[1]);
+    const rot = q.reduced ? 0 : env * QUAKE_AMP_ROT * v[2] / QUAKE_NORM[2] * Math.PI / 180;
+    return (dx || dy || rot) ? { dx, dy, rot } : null;
   }
-  // the translate leaves a 1 to 2 px strip at one edge: stretch the neighbouring row / column over it
-  function fillQuakeEdges(dx, dy) {
-    if (dx > 0) ctx.drawImage(canvas, dx, 0, 1, H, 0, 0, dx, H);
-    else if (dx < 0) ctx.drawImage(canvas, W + dx - 1, 0, 1, H, W + dx, 0, -dx, H);
-    if (dy > 0) ctx.drawImage(canvas, 0, dy, W, 1, 0, 0, W, dy);
-    else if (dy < 0) ctx.drawImage(canvas, 0, H + dy - 1, W, 1, 0, H + dy, W, -dy);
+
+  // Offscreen buffers: a snapshot of the finished world and a padded copy used as the overscan.
+  let quakeSnap = null;
+  let quakePad = null;
+  function ensureQuakeBuffers() {
+    if (!quakeSnap || quakeSnap.width !== W || quakeSnap.height !== H) {
+      quakeSnap = document.createElement('canvas');
+      quakeSnap.width = W;
+      quakeSnap.height = H;
+      quakeSnap.getContext('2d').imageSmoothingEnabled = false;
+      quakePad = document.createElement('canvas');
+      quakePad.width = W + QUAKE_PAD_X * 2;
+      quakePad.height = H + QUAKE_PAD_Y * 2;
+      quakePad.getContext('2d').imageSmoothingEnabled = false;
+    }
+  }
+  // Re-draws the world already on the main canvas, shifted / rotated about the screen centre,
+  // from a padded copy so no empty strip appears at the screen edges. No zoom: the playfield keeps its size.
+  function applyQuakeTransform(off) {
+    ensureQuakeBuffers();
+    const sctx = quakeSnap.getContext('2d');
+    sctx.clearRect(0, 0, W, H);
+    sctx.drawImage(canvas, 0, 0);
+    const pctx = quakePad.getContext('2d');
+    const PX = QUAKE_PAD_X;
+    const PY = QUAKE_PAD_Y;
+    const PW = quakePad.width;
+    const PH = quakePad.height;
+    pctx.drawImage(quakeSnap, PX, PY);
+    // stretch the edge rows / columns into the padding, corners take the corner pixel
+    pctx.drawImage(quakeSnap, 0, 0, 1, H, 0, PY, PX, H);
+    pctx.drawImage(quakeSnap, W - 1, 0, 1, H, PX + W, PY, PX, H);
+    pctx.drawImage(quakeSnap, 0, 0, W, 1, PX, 0, W, PY);
+    pctx.drawImage(quakeSnap, 0, H - 1, W, 1, PX, PY + H, W, PY);
+    pctx.drawImage(quakeSnap, 0, 0, 1, 1, 0, 0, PX, PY);
+    pctx.drawImage(quakeSnap, W - 1, 0, 1, 1, PX + W, 0, PX, PY);
+    pctx.drawImage(quakeSnap, 0, H - 1, 1, 1, 0, PY + H, PX, PY);
+    pctx.drawImage(quakeSnap, W - 1, H - 1, 1, 1, PX + W, PY + H, PX, PY);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.translate(W / 2 + off.dx, H / 2 + off.dy);
+    if (off.rot) ctx.rotate(off.rot);
+    ctx.drawImage(quakePad, -W / 2 - PX, -H / 2 - PY);
+    ctx.restore();
   }
   function drawQuakeWarning() {
     const q = WORLD.quake;
@@ -4159,7 +4254,6 @@
     }
 
     const quakeOff = quakeOffset();
-    if (quakeOff) { ctx.save(); ctx.translate(quakeOff.dx, quakeOff.dy); }
     drawSunsetBackdrop();
 
     // Draw Obstacles (1x, deep #140C1C silhouette pops cleanly!)
@@ -4356,7 +4450,7 @@
       });
     }
 
-    if (quakeOff) { ctx.restore(); fillQuakeEdges(quakeOff.dx, quakeOff.dy); }
+    if (quakeOff) applyQuakeTransform(quakeOff);
 
     drawToastAndBanner();
     drawQuakeWarning();
