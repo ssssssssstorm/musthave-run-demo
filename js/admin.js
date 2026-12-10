@@ -593,6 +593,30 @@
     post('/api/admin/vips', { username: name, vip: add }).then(function () { loadSettings(); });
   }
 
+  // Mass VIP: ask the server how many players would change, confirm with the admin, then run the bulk update.
+  function vipAll(mode) {
+    const grant = mode === 'grant';
+    const out = $('vip-all-result');
+    out.textContent = '';
+    post('/api/admin/vip-all/prepare', { mode: mode }).then(function (r) {
+      if (!(r.data && r.data.ok)) { out.textContent = 'Не удалось подготовить: ' + ((r.data && r.data.error) || 'ошибка'); return; }
+      const n = r.data.willChange;
+      if (!n) { out.textContent = grant ? 'Менять нечего: у всех игроков уже есть VIP.' : 'Менять нечего: VIP есть только у команды.'; return; }
+      const q = grant
+        ? 'Выдать VIP всем игрокам? Изменится: ' + n + ' из ' + r.data.total + '. VIP даёт 100 жизней в день.'
+        : 'Снять VIP у всех игроков, кроме команды? Изменится: ' + n + ' из ' + r.data.total + '.';
+      if (!window.confirm(q)) return;
+      post('/api/admin/vip-all', { mode: mode, confirm: r.data.confirm }).then(function (r2) {
+        if (r2.data && r2.data.ok) {
+          out.textContent = (grant ? 'Готово: VIP выдан ' : 'Готово: VIP снят у ') + r2.data.changed + ' игроков. Сейчас VIP у ' + r2.data.vipNow + '.';
+          loadSettings();
+        } else {
+          out.textContent = 'Ошибка: ' + ((r2.data && r2.data.error) || r2.status);
+        }
+      });
+    });
+  }
+
   function exportCsv(seasonOverride) {
     const season = seasonOverride || $('export-season').value;
     get('/api/admin/export?season=' + encodeURIComponent(season)).then(function (r) {
@@ -709,6 +733,8 @@
   $('btn-gate-off').addEventListener('click', function () { setGate(false); });
   $('btn-vip-add').addEventListener('click', function () { vipEdit(true); });
   $('btn-vip-del').addEventListener('click', function () { vipEdit(false); });
+  $('btn-vip-all-on').addEventListener('click', function () { vipAll('grant'); });
+  $('btn-vip-all-off').addEventListener('click', function () { vipAll('revoke'); });
   $('btn-export').addEventListener('click', exportCsv);
   $('btn-mail-prep').addEventListener('click', prepMail);
   $('btn-mail-cancel').addEventListener('click', function () { show($('mail-confirm'), false); });

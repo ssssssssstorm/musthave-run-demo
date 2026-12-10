@@ -149,6 +149,14 @@
 
   // Features unlock progressively (run seconds) so the early game stays calm
   const UNLOCK = { combo: 0, tramp: 15, golden: 20, magnet: 25, bird: 30, shield: 35, rain: 40, smoke: 50 };
+
+  // Earthquake: every QUAKE_EVERY points a short warning, then a gentle sway of the world layer.
+  // Purely visual (hitboxes and physics are untouched); the HUD and banners never move.
+  const QUAKE_EVERY = 2000;
+  const QUAKE_WARN = 1.3;       // seconds of warning text before the sway starts
+  const QUAKE_DUR = 2.6;        // seconds of sway
+  const QUAKE_AMP_X = 2;        // max horizontal offset, logical px
+  const QUAKE_AMP_Y = 1;        // max vertical offset, logical px
   const RAIN_DUR = 4.6;
   const MAGNET_DUR = 5;
   const MAGNET_R = 78;
@@ -327,6 +335,10 @@
         else {
           saveState.maxLives = cap;
         }
+        MH_STORAGE.save(saveState);
+      } else if (r.maxLives && (saveState.maxLives || 0) > r.maxLives && MH_STORAGE.applyVipDowngrade) {
+        // VIP was removed by an admin: bring the daily cap back to normal
+        MH_STORAGE.applyVipDowngrade(saveState, r.maxLives);
         MH_STORAGE.save(saveState);
       }
       if (MH_STORAGE.applyServerLivesReset) {
@@ -1252,6 +1264,8 @@
     softFlash: 0,
     rain: null,
     nextRainAt: UNLOCK.rain,
+    quake: null,
+    quakePending: false,
     smoke: null,
     nextSmokeAt: UNLOCK.smoke,
     nextPickupAt: UNLOCK.magnet,
@@ -1366,6 +1380,8 @@
     WORLD.softFlash = 0;
     WORLD.rain = null;
     WORLD.nextRainAt = UNLOCK.rain;
+    WORLD.quake = null;
+    WORLD.quakePending = false;
     WORLD.smoke = null;
     WORLD.nextSmokeAt = UNLOCK.smoke;
     WORLD.nextPickupAt = UNLOCK.magnet;
@@ -1553,6 +1569,95 @@
     if (nextM > prevM && next >= RANK_EVERY) {
       applyRankUp(nextM);
     }
+    if (next >= QUAKE_EVERY && Math.floor(next / QUAKE_EVERY) > Math.floor(Math.max(0, prev) / QUAKE_EVERY)) {
+      WORLD.quakePending = true;
+    }
+  }
+
+  // ------------------------------------------------------------
+  // EARTHQUAKE
+  // ------------------------------------------------------------
+  function quakeBusy() { return !!WORLD.quake || WORLD.quakePending; }
+  function reducedMotion() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_) { return false; }
+  }
+  // Every 2000 points (a multiple of the 500 rank step) the rank banner and the speed dip come first.
+  // The quake only starts once the banner is gone and nothing delicate is on screen.
+  function quakeCanStart() {
+    if (WORLD.banner || WORLD.rain || WORLD.smoke || WORLD.hitFreeze > 0) return false;
+    if (birdThreat(QUAKE_WARN + QUAKE_DUR + 1.2)) return false;
+    return true;
+  }
+  function updateQuake(dt) {
+    if (!WORLD.quake) {
+      if (WORLD.quakePending && quakeCanStart()) {
+        WORLD.quakePending = false;
+        WORLD.quake = { phase: 'warn', t: 0, haptT: 0, pebT: 0, reduced: reducedMotion() };
+        MH_TG.haptic('warning');
+      }
+      return;
+    }
+    const q = WORLD.quake;
+    q.t += dt;
+    if (q.phase === 'warn') {
+      if (q.t >= QUAKE_WARN) {
+        q.phase = 'run';
+        q.t = 0;
+        MH_TG.haptic('heavy');
+      }
+      return;
+    }
+    if (q.t >= QUAKE_DUR) {
+      WORLD.quake = null;
+      return;
+    }
+    q.haptT += dt;
+    if (q.haptT >= 0.3) { q.haptT = 0; MH_TG.haptic('soft'); }
+    if (q.reduced) return;
+    // a few pebbles and dust, capped so low-end phones stay smooth
+    q.pebT += dt;
+    if (q.pebT >= 0.1 && WORLD.particles.length < 90) {
+      q.pebT = 0;
+      WORLD.particles.push({
+        x: 4 + Math.random() * (W - 8), y: -2,
+        vx: (Math.random() - 0.5) * 8, vy: 30 + Math.random() * 40,
+        life: 1.6, maxLife: 1.6, size: Math.random() > 0.7 ? 2 : 1,
+        color: Math.random() > 0.5 ? '#8C6A5E' : '#5B4660', grav: 140,
+      });
+      if (Math.random() < 0.5) spawnDust(Math.random() * W, GROUND_Y, 1, 1.4);
+    }
+  }
+  // integer pixel offset of the world layer (zero outside the sway, on death and with reduced motion)
+  function quakeOffset() {
+    const q = WORLD.quake;
+    if (!q || q.phase !== 'run' || q.reduced || mode !== 'playing' || WORLD.hitFreeze > 0) return null;
+    const t = q.t;
+    const env = Math.max(0, Math.min(1, t / 0.45, (QUAKE_DUR - t) / 0.7));
+    const dx = Math.round(env * (QUAKE_AMP_X * 0.65 * Math.sin(t * 11) + QUAKE_AMP_X * 0.35 * Math.sin(t * 23 + 1)));
+    const dy = Math.round(env * QUAKE_AMP_Y * Math.sin(t * 17 + 0.5));
+    return (dx || dy) ? { dx, dy } : null;
+  }
+  // the translate leaves a 1 to 2 px strip at one edge: stretch the neighbouring row / column over it
+  function fillQuakeEdges(dx, dy) {
+    if (dx > 0) ctx.drawImage(canvas, dx, 0, 1, H, 0, 0, dx, H);
+    else if (dx < 0) ctx.drawImage(canvas, W + dx - 1, 0, 1, H, W + dx, 0, -dx, H);
+    if (dy > 0) ctx.drawImage(canvas, 0, dy, W, 1, 0, 0, W, dy);
+    else if (dy < 0) ctx.drawImage(canvas, 0, H + dy - 1, W, 1, 0, H + dy, W, -dy);
+  }
+  function drawQuakeWarning() {
+    const q = WORLD.quake;
+    if (!q || mode !== 'playing' || WORLD.hitFreeze > 0) return;
+    let k;
+    let fade = 1;
+    if (q.phase === 'warn') k = q.t; else { k = QUAKE_WARN + q.t; fade = Math.max(0, Math.min(1, (QUAKE_WARN + 0.9 - k) / 0.3)); }
+    if (fade <= 0) return;
+    const y0 = Math.round(H * 0.27);
+    const wob = q.phase === 'warn' ? Math.round(Math.sin(k * 40)) : 0;
+    const col = Math.floor(k * 6) % 2 ? '#FF4A8D' : '#FFD100';
+    ctx.save();
+    ctx.globalAlpha = fade;
+    drawPixelTextCached(ctx, 'ЗЕМЛЕТРЯСЕНИЕ!', Math.round(W / 2) + wob, y0, 8, col, { align: 'center', outline: '#140C1C' });
+    ctx.restore();
   }
 
   function spawnRing(x, y, count, colors, speed, life) {
@@ -1619,7 +1724,7 @@
     if (rt >= UNLOCK.tramp && WORLD.patternCount >= 3 && lastK !== 'tramp' && lastK !== 'hookahBig' && rs < 0.1) {
       return [{ kind: 'tramp', off: 0 }];
     }
-    if (rt >= UNLOCK.bird && WORLD.patternCount >= 3 && lastK !== 'bird' && rs >= 0.1 && rs < 0.24) {
+    if (rt >= UNLOCK.bird && WORLD.patternCount >= 3 && lastK !== 'bird' && !quakeBusy() && rs >= 0.1 && rs < 0.24) {
       return [{ kind: 'bird', off: 0 }];
     }
     const r = Math.random();
@@ -1665,7 +1770,7 @@
 
   // Fruit rain: hold the next obstacle back so the stretch is obstacle-free, then let fruit pour from the sky
   function scheduleRainIfDue(tail, first, v) {
-    if (WORLD.rain || WORLD.runTime < WORLD.nextRainAt) return false;
+    if (WORLD.rain || quakeBusy() || WORLD.runTime < WORLD.nextRainAt) return false;
     const front = WORLD.corgi.x + 25;
     let startIn = Math.max(0.2, (W + 14 + tail.off + tail.def.bx0 - front) / v + obstLandTime(tail.def) - obstUpTime(tail.def) + 0.2);
     if (tail.def.duckOnly) startIn = Math.max(startIn, (W + 14 + tail.off + tail.def.bx1 - front) / v + BIRD_AFTER_T);
@@ -2878,8 +2983,9 @@
       WORLD.banner.t += dt;
       if (WORLD.banner.t >= WORLD.banner.dur) WORLD.banner = null;
     }
+    updateQuake(dt);
     updateRain(dt);
-    if (!WORLD.smoke && !WORLD.rain && WORLD.runTime >= WORLD.nextSmokeAt) startSmoke();
+    if (!WORLD.smoke && !WORLD.rain && !quakeBusy() && WORLD.runTime >= WORLD.nextSmokeAt) startSmoke();
     if (WORLD.smoke) {
       WORLD.smoke.t += dt;
       if (WORLD.smoke.t >= WORLD.smoke.dur) WORLD.smoke = null;
@@ -3224,6 +3330,8 @@
   function triggerCrash() {
     WORLD.hitFreeze = 0.24;
     WORLD.crashFlash = 0.24;
+    WORLD.quake = null;
+    WORLD.quakePending = false;
     MH_AUDIO.crash();
     MH_TG.haptic('error');
 
@@ -4050,6 +4158,8 @@
       return;
     }
 
+    const quakeOff = quakeOffset();
+    if (quakeOff) { ctx.save(); ctx.translate(quakeOff.dx, quakeOff.dy); }
     drawSunsetBackdrop();
 
     // Draw Obstacles (1x, deep #140C1C silhouette pops cleanly!)
@@ -4246,7 +4356,10 @@
       });
     }
 
+    if (quakeOff) { ctx.restore(); fillQuakeEdges(quakeOff.dx, quakeOff.dy); }
+
     drawToastAndBanner();
+    drawQuakeWarning();
 
     ctx.drawImage(vignetteCanvas, 0, 0);
 
@@ -4425,6 +4538,9 @@
       banner: WORLD.banner ? { lines: WORLD.banner.lines.slice(), t: WORLD.banner.t } : null,
       popups: WORLD.popups.map(function (x) { return x.text; }),
       rankIndex: WORLD.rankIndex || 0,
+      quake: WORLD.quake ? { phase: WORLD.quake.phase, t: WORLD.quake.t } : null,
+      quakePending: !!WORLD.quakePending,
+      quakeOffset: quakeOffset(),
       bonusLives: (WORLD.stats && WORLD.stats.bonusLives) || 0,
       speedScale: WORLD.speedScale,
       speedScaleTarget: WORLD.speedScaleTarget,

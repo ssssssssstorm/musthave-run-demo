@@ -2,7 +2,7 @@
 'use strict';
 
 const crypto = require('crypto');
-const { isAdminUsername, ADMIN_USERNAMES, CHANNEL, normUser } = require('./meta');
+const { isAdminUsername, ADMIN_USERNAMES, CHANNEL, normUser, SEED_VIPS } = require('./meta');
 const tgBot = require('./telegram-bot');
 
 const SESSION_TTL_S = 12 * 3600;
@@ -65,6 +65,12 @@ function csvEscape(v) {
 function createAdmin(pool, meta, gate, sessionApi, helpers) {
   const { send, readJson, validateInitData, checkAdminHmac, clientIp, rateLimit } = helpers;
   const jobs = { broadcast: null };
+
+  function protectedVips() {
+    const set = new Set(SEED_VIPS.map(normUser));
+    for (const a of ADMIN_USERNAMES) set.add(normUser(a));
+    return Array.from(set);
+  }
 
   function bearer(req) {
     const h = String(req.headers.authorization || '');
@@ -692,6 +698,67 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
       meta.invalidate();
       await meta.audit(actor, 'vip-username', { username: uname, vip: body.vip !== false });
       return send(req, res, 200, { ok: true, username: uname, vip: body.vip !== false });
+    }
+
+    // Mass VIP: one bulk UPDATE each way. Two steps (prepare shows how many players would change, then execute with the signed token).
+    // Grant: every existing, not banned player gets the flag. Players who register later do NOT get it (one time action).
+    // Revoke: everyone loses the flag except the protected staff list (seed VIPs + admins); their rows leave vip_usernames too,
+    // otherwise the boot time sync would hand the flag back. Removed usernames are written to the audit log so they can be restored.
+    if (path === '/api/admin/vip-all/prepare' && method === 'POST') {
+      const body = await readJson(req);
+      const actor = await requireAdmin(req, res, body);
+      if (!actor) return;
+      const mode = body.mode === 'grant' ? 'grant' : body.mode === 'revoke' ? 'revoke' : '';
+      if (!mode) return send(req, res, 400, { ok: false, error: 'bad_mode' });
+      const prot = protectedVips();
+      const q = mode === 'grant'
+        ? await pool.query('SELECT COUNT(*)::int AS n FROM players WHERE NOT is_vip AND NOT banned')
+        : await pool.query(
+          `SELECT COUNT(*)::int AS n FROM players
+           WHERE is_vip AND lower(regexp_replace(coalesce(username,''), '^@', '')) <> ALL($1::text[])`, [prot]);
+      const total = await pool.query('SELECT COUNT(*)::int AS n FROM players');
+      return send(req, res, 200, {
+        ok: true, mode, willChange: q.rows[0].n, total: total.rows[0].n,
+        confirm: confirmToken('vip-all', { mode }),
+      });
+    }
+    if (path === '/api/admin/vip-all' && method === 'POST') {
+      const body = await readJson(req);
+      const actor = await requireAdmin(req, res, body);
+      if (!actor) return;
+      const mode = body.mode === 'grant' ? 'grant' : body.mode === 'revoke' ? 'revoke' : '';
+      if (!mode) return send(req, res, 400, { ok: false, error: 'bad_mode' });
+      const conf = readConfirm(body.confirm, 'vip-all');
+      if (!conf) return send(req, res, 400, { ok: false, error: 'confirm_required' });
+      if (!conf.extra || conf.extra.mode !== mode) return send(req, res, 400, { ok: false, error: 'confirm_mismatch' });
+      const prot = protectedVips();
+      let changed = 0;
+      let removedNames = [];
+      if (mode === 'grant') {
+        const r = await pool.query('UPDATE players SET is_vip = true WHERE NOT is_vip AND NOT banned');
+        changed = r.rowCount;
+      } else {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          const d = await client.query('DELETE FROM vip_usernames WHERE username <> ALL($1::text[]) RETURNING username', [prot]);
+          removedNames = d.rows.map((x) => x.username);
+          const r = await client.query(
+            `UPDATE players SET is_vip = false WHERE is_vip
+             AND lower(regexp_replace(coalesce(username,''), '^@', '')) <> ALL($1::text[])`, [prot]);
+          changed = r.rowCount;
+          await client.query('COMMIT');
+        } catch (e) {
+          try { await client.query('ROLLBACK'); } catch (_) {}
+          throw e;
+        } finally {
+          client.release();
+        }
+      }
+      meta.invalidate();
+      const vipNow = await pool.query('SELECT COUNT(*)::int AS n FROM players WHERE is_vip');
+      await meta.audit(actor, 'vip-all-' + mode, { changed, removedUsernames: removedNames.slice(0, 200), vipNow: vipNow.rows[0].n });
+      return send(req, res, 200, { ok: true, mode, changed, vipNow: vipNow.rows[0].n, kept: mode === 'revoke' ? vipNow.rows[0].n : undefined });
     }
 
     if (path === '/api/admin/broadcast/prepare' && method === 'POST') {

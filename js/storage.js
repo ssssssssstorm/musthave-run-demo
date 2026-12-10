@@ -101,6 +101,24 @@ window.MH_STORAGE = (function () {
     return state;
   }
 
+  // VIP was taken away: shrink the cap back and keep the attempts already used today (mirror of applyVipUpgrade)
+  function applyVipDowngrade(state, newMax) {
+    const oldMax = state.maxLives || DEFAULT_MAX_LIVES;
+    if (newMax >= oldMax) return state;
+    if (state.lives > oldMax) {
+      state.lives = Math.max(0, state.lives - (oldMax - newMax));
+    } else {
+      const used = state.lives <= 0 ? oldMax : Math.max(0, oldMax - state.lives);
+      state.lives = Math.max(0, newMax - used);
+    }
+    state.maxLives = newMax;
+    if (state.lives <= 0) {
+      state.lives = 0;
+      if (!state.depletedAt) state.depletedAt = Date.now();
+    }
+    return state;
+  }
+
   function load() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('reset') === '1') {
@@ -131,7 +149,8 @@ window.MH_STORAGE = (function () {
     }
 
     // If a VIP already burned some/all of their previous 5-life cap today, top up immediately
-    applyVipUpgrade(state, maxLives);
+    // (Never shrink here: a cap raised by the server session, e.g. mass VIP, is kept until the server says otherwise.)
+    if (maxLives > (state.maxLives || DEFAULT_MAX_LIVES)) applyVipUpgrade(state, maxLives);
 
     // Debug overrides for quick QA
     if (params.has('lives')) {
@@ -225,6 +244,7 @@ window.MH_STORAGE = (function () {
     isVip,
     getMaxLives,
     applyVipUpgrade,
+    applyVipDowngrade,
     load,
     save,
     spendLife,

@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>MUSTHAVE RUN — Админка</title>
-  <link rel="stylesheet" href="admin.css?v=14" />
+  <link rel="stylesheet" href="admin.css?v=15" />
   <script>
   (function () {
     try {
@@ -23,7 +23,7 @@
 <body>
   <div class="wrap">
     <h1 class="logo">MUSTHAVE RUN</h1>
-    <div class="sub">Админ-панель • сезон, игроки, рассылка, подписка <span id="admin-build">v14</span></div>
+    <div class="sub">Админ-панель • сезон, игроки, рассылка, подписка <span id="admin-build">v15</span></div>
 
     <section id="login" class="card login">
       <h2>Вход</h2>
@@ -190,6 +190,13 @@
             <button id="btn-vip-add" type="button">Добавить</button>
             <button id="btn-vip-del" class="ghost" type="button">Убрать</button>
           </div>
+          <h2 style="margin-top:16px">Массовый VIP</h2>
+          <p class="muted">VIP даёт 100 жизней в день. Новые игроки после выдачи VIP не получают. «Снять» убирает VIP у всех, кроме команды.</p>
+          <div class="row" style="margin-top:8px">
+            <button id="btn-vip-all-on" class="ok" type="button">Выдать VIP всем</button>
+            <button id="btn-vip-all-off" class="ghost" type="button">Снять VIP у всех</button>
+          </div>
+          <div id="vip-all-result" class="muted" style="margin-top:8px" role="status"></div>
         </div>
         <div class="card">
           <h2>Экспорт CSV</h2>
@@ -207,6 +214,6 @@
   </div>
 
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
-  <script src="js/admin.js?v=14"></script>
+  <script src="js/admin.js?v=15"></script>
 </body>
 </html>
