@@ -41,7 +41,7 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: process.env.DATABASE_URL && !/localhost|127\.0\.0\.1|@dpg-[^.]+\/|@dpg-[^.:]+:/.test(process.env.DATABASE_URL)
     ? { rejectUnauthorized: false } : false,
-  max: 4,
+  max: 10,
   idleTimeoutMillis: 30000,
 });
 
@@ -332,14 +332,14 @@ async function handleScore(req, res) {
   const clientRunId = typeof body.clientRunId === 'string' && /^[A-Za-z0-9_-]{6,40}$/.test(body.clientRunId) ? body.clientRunId : null;
   let reason = plausibility(score, runTimeMs, fruits, golden);
 
+  // Pre-work on the pool (no held transaction connection while another query is needed).
+  const prow = await upsertPlayer(pool, u);
+  if (prow && prow.banned) return send(req, res, 403, { ok: false, error: 'banned' });
+  const vipNow = !!(prow && prow.is_vip) || (await meta.isVipUsername(u.username));
+  const cut = await sessionApi.livesCutoff(pool, u.id, vipNow);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const prow = await upsertPlayer(client, u);
-    if (prow && prow.banned) {
-      await client.query('ROLLBACK');
-      return send(req, res, 403, { ok: false, error: 'banned' });
-    }
     if (clientRunId) {
       const dup = await client.query('SELECT id, accepted, reject_reason FROM runs WHERE tg_id = $1 AND client_run_id = $2', [u.id, clientRunId]);
       if (dup.rows.length) {
@@ -361,8 +361,6 @@ async function handleScore(req, res) {
     // Extra daily runs equal the bonuses actually earned on accepted 24h runs (plus this run, if it is plausible).
     const currentBonus = reason ? 0 : Math.min(claimedBonus, expectedBonus);
     if (!reason) rs.bonusLives = currentBonus;
-    const vipNow = !!(prow && prow.is_vip) || (await meta.isVipUsername(u.username));
-    const cut = await sessionApi.livesCutoff(client, u.id, vipNow);
     const bonusWin = sessionApi.dailyWindow([u.id], cut.cutoff);
     const prevBonus = await client.query(
       `SELECT COALESCE(SUM(GREATEST(0, LEAST(3, COALESCE((stats->>'bonusLives')::int, 0)))), 0)::int AS bonus
@@ -584,7 +582,11 @@ const server = http.createServer(async (req, res) => {
     if (handleStatic(req, res, url.pathname)) return;
     if (url.pathname === '/api/health' || url.pathname === '/') {
       let db = false;
-      try { await pool.query('SELECT 1'); db = true; } catch (_) {}
+      // Never let a busy pool fail the health check (Render restarts the instance on a timeout).
+      try {
+        await Promise.race([pool.query('SELECT 1'), new Promise((_, rej) => setTimeout(() => rej(new Error('busy')), 1500))]);
+        db = true;
+      } catch (e) { db = e && e.message === 'busy'; }
       let season = SEASON_ID;
       try { season = await meta.currentSeason(); } catch (_) {}
       let botUsername = require('./meta').BOT_USERNAME;

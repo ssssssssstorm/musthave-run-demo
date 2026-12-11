@@ -80,10 +80,10 @@ function tgOnce(method, body, tok, timeoutMs) {
 async function tg(method, body, token) {
   const tok = token || (process.env.TELEGRAM_BOT_TOKEN || '');
   if (!tok) return { ok: false, description: 'no_token' };
-  let r = await tgOnce(method, body, tok, 8000);
-  for (let i = 0; i < 2 && r && r.transient; i++) {
-    await new Promise((res) => setTimeout(res, 300 + i * 700));
-    r = await tgOnce(method, body, tok, 8000);
+  let r = await tgOnce(method, body, tok, 6000);
+  for (let i = 0; i < 1 && r && r.transient; i++) {
+    await new Promise((res) => setTimeout(res, 300));
+    r = await tgOnce(method, body, tok, 6000);
   }
   if (r && r.transient) console.log('[tg] ' + method + ' failed ' + r.description + (r.code ? ' ' + r.code : ''));
   return r;
