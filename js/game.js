@@ -270,6 +270,7 @@
 
   const screenSub = document.getElementById('screen-sub');
   const subStatus = document.getElementById('sub-status');
+  const subRefNote = document.getElementById('sub-ref-note');
   const btnSubscribe = document.getElementById('btn-subscribe');
   const btnCheckSub = document.getElementById('btn-check-sub');
   const btnSubBack = document.getElementById('btn-sub-back');
@@ -312,7 +313,8 @@
   }
   function updateInviteUI() {
     const n = serverMeta.invited || 0;
-    const label = 'Друзей приглашено: ' + n;
+    const pend = serverMeta.pendingInvites || 0;
+    const label = 'Друзей приглашено: ' + n + (pend > 0 ? ' (ждут подписки на канал: ' + pend + ')' : '');
     if (inviteCountEl) {
       inviteCountEl.textContent = label;
       inviteCountEl.classList.toggle('hidden', false);
@@ -384,6 +386,8 @@
       if (r.referral) {
         serverMeta.invited = r.referral.invited || 0;
         serverMeta.referralLink = r.referral.link || '';
+        serverMeta.pendingInvites = r.referral.pending || 0;
+        serverMeta.awaitingSub = !!r.referral.awaiting;
         if (MH_TG.setReferralLink) MH_TG.setReferralLink(serverMeta.referralLink);
       }
       if (r.admin && btnAdmin) btnAdmin.classList.remove('hidden');
@@ -2478,6 +2482,7 @@
       mode = 'sub';
       subStatus.classList.add('hidden');
       subStatus.classList.remove('ok');
+      if (subRefNote) subRefNote.classList.toggle('hidden', !serverMeta.awaitingSub);
       screenSub.classList.remove('hidden');
     } else if (name === 'intro') {
       mode = 'intro';

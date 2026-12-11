@@ -411,6 +411,19 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
       );
       return send(req, res, 200, { ok: true, summary: sum.rows[0], refStarts: refStarts.rows, referrals: refs.rows, scoreAttempts: attempts.rows });
     }
+    if (path === '/api/admin/diag/cleanup-test' && method === 'POST') {
+      const body = await readJson(req);
+      const actor = await requireAdmin(req, res, body);
+      if (!actor) return;
+      // Only synthetic QA accounts (ids from 99900000000 up, far above real Telegram ids).
+      const MIN = 99900000000;
+      const out = {};
+      out.score_attempts = (await pool.query('DELETE FROM score_attempts WHERE tg_id >= $1', [MIN])).rowCount;
+      out.bot_users = (await pool.query('DELETE FROM bot_users WHERE tg_id >= $1', [MIN])).rowCount;
+      out.life_grants = (await pool.query('DELETE FROM life_grants WHERE tg_id >= $1', [MIN])).rowCount;
+      out.players = (await pool.query('DELETE FROM players WHERE tg_id >= $1', [MIN])).rowCount;
+      return send(req, res, 200, { ok: true, deleted: out });
+    }
     if (path === '/api/admin/diag/backfill-referrals' && method === 'POST') {
       const body = await readJson(req);
       const actor = await requireAdmin(req, res, body);

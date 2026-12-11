@@ -232,6 +232,7 @@
             Канал @musthavetobacco: без подписки Коржик на забег не выйдет.
           </p>
 
+          <p id="sub-ref-note" class="card-desc hidden">Тебя пригласил друг. Подпишись на канал, и ему засчитают приглашение.</p>
           <div id="sub-status" class="sub-status hidden"></div>
 
           <button id="btn-subscribe" class="px-btn px-btn-tg" type="button">
@@ -327,7 +328,7 @@
   /* Do not load telegram-web-app.js synchronously: if telegram.org hangs, the page stays blank.
      Give it 1.5s, then start the game either way. */
   (function () {
-    var VERSION = '17';
+    var VERSION = '18';
     var files = [
       'js/sprites.js?v=' + VERSION,
       'js/audio.js?v=' + VERSION,

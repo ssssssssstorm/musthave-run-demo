@@ -260,6 +260,7 @@ function createSession(pool, meta, gate) {
       const cut = await livesCutoff(client, u.id, vip);
       const claimed = await claimGrants(client, u.id, cut.cutoff);
       const stats = await referralStats(client, u.id);
+      const aw = await client.query('SELECT 1 FROM referrals WHERE invitee_tg_id = $1 AND qualified = false', [u.id]);
       await client.query('COMMIT');
       return send(req, res, 200, {
         ok: true,
@@ -284,6 +285,8 @@ function createSession(pool, meta, gate) {
         },
         referral: {
           invited: stats.invited,
+          pending: Math.max(0, stats.total - stats.invited),
+          awaiting: aw.rows.length > 0,
           link: await tgBot.referralLink(u.id),
           applied: ref && ref.ok && ref.credited ? true : undefined,
         },
