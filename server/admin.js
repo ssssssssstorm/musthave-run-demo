@@ -89,7 +89,7 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
 
   async function requireAdmin(req, res, body) {
     const ip = clientIp(req);
-    if (!rateLimit('admin:' + ip, 60, 60 / 60)) {
+    if (!rateLimit('admin:' + ip, 300, 300 / 60)) {
       send(req, res, 429, { ok: false, error: 'rate_limited' });
       return null;
     }
@@ -112,7 +112,7 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
 
   async function handleAuth(req, res) {
     const ip = clientIp(req);
-    if (!rateLimit('admin-login:' + ip, 8, 8 / 300)) return send(req, res, 429, { ok: false, error: 'rate_limited' });
+    if (!rateLimit('admin-login:' + ip, 30, 30 / 300)) return send(req, res, 429, { ok: false, error: 'rate_limited' });
     const body = await readJson(req);
     if (body && body.password) {
       if (!process.env.ADMIN_PASSWORD) return send(req, res, 503, { ok: false, error: 'password_not_configured' });
@@ -384,6 +384,69 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
     }
     if (path === '/api/admin/auth' && method === 'POST') return handleAuth(req, res);
 
+    if (path === '/api/admin/diag' && method === 'GET') {
+      const actor = await requireAdmin(req, res);
+      if (!actor) return;
+      const refStarts = await pool.query(
+        `SELECT b.tg_id, b.username, b.start_payload, b.started_at, b.last_start_at, p.created_at AS player_created,
+                (SELECT MIN(created_at) FROM runs r WHERE r.tg_id = b.tg_id) AS first_run,
+                (SELECT row_to_json(x) FROM (SELECT inviter_tg_id, qualified FROM referrals WHERE invitee_tg_id = b.tg_id) x) AS referral
+         FROM bot_users b LEFT JOIN players p ON p.tg_id = b.tg_id
+         WHERE b.start_payload IS NOT NULL AND b.start_payload <> ''
+         ORDER BY b.last_start_at DESC LIMIT 100`
+      );
+      const refs = await pool.query('SELECT * FROM referrals ORDER BY created_at DESC LIMIT 100');
+      let attempts = { rows: [] };
+      try {
+        attempts = await pool.query(
+          `SELECT a.*, p.username FROM score_attempts a LEFT JOIN players p ON p.tg_id = a.tg_id
+           ORDER BY a.id DESC LIMIT 200`
+        );
+      } catch (_) {}
+      const sum = await pool.query(
+        `SELECT (SELECT COUNT(*)::int FROM bot_users) AS bot_users,
+                (SELECT COUNT(*)::int FROM bot_users WHERE start_payload LIKE 'ref\\_%') AS ref_starts,
+                (SELECT COUNT(*)::int FROM referrals) AS referrals,
+                (SELECT COUNT(*)::int FROM referrals WHERE qualified) AS qualified`
+      );
+      return send(req, res, 200, { ok: true, summary: sum.rows[0], refStarts: refStarts.rows, referrals: refs.rows, scoreAttempts: attempts.rows });
+    }
+    if (path === '/api/admin/diag/backfill-referrals' && method === 'POST') {
+      const body = await readJson(req);
+      const actor = await requireAdmin(req, res, body);
+      if (!actor) return;
+      // Invitees who started the bot with ref_<id> before they ever played, but have no referral row.
+      const cand = await pool.query(
+        `SELECT b.tg_id, b.start_payload, b.started_at
+         FROM bot_users b JOIN players p ON p.tg_id = b.tg_id
+         WHERE b.start_payload ~ '^ref_[0-9]{1,19}$'
+           AND NOT EXISTS (SELECT 1 FROM referrals r WHERE r.invitee_tg_id = b.tg_id)
+           AND p.created_at >= b.started_at - interval '2 minutes'
+           AND p.sub_status = 'ok'`
+      );
+      const done = [];
+      for (const c of cand.rows) {
+        const inviter = Number(String(c.start_payload).slice(4));
+        if (!inviter || String(inviter) === String(c.tg_id)) continue;
+        const inv = await pool.query('SELECT tg_id FROM players WHERE tg_id = $1 UNION SELECT tg_id FROM bot_users WHERE tg_id = $1', [inviter]);
+        if (!inv.rows.length) continue;
+        done.push({ invitee: String(c.tg_id), inviter: String(inviter) });
+        if (body && body.apply === true) {
+          await pool.query('INSERT INTO players (tg_id, is_vip) VALUES ($1, false) ON CONFLICT (tg_id) DO NOTHING', [inviter]);
+          const ins = await pool.query(
+            `INSERT INTO referrals (invitee_tg_id, inviter_tg_id, qualified, qualified_at) VALUES ($1, $2, true, now())
+             ON CONFLICT (invitee_tg_id) DO NOTHING RETURNING invitee_tg_id`,
+            [c.tg_id, inviter]
+          );
+          if (ins.rows.length) {
+            await pool.query('UPDATE players SET invited_by = COALESCE(invited_by, $2) WHERE tg_id = $1', [c.tg_id, inviter]);
+            await pool.query(`INSERT INTO life_grants (tg_id, kind, amount, meta) VALUES ($1, 'referral', 1, $2)`, [inviter, JSON.stringify({ invitee: String(c.tg_id), backfill: true })]);
+          }
+        }
+      }
+      await meta.audit(actor, 'backfill-referrals', { apply: !!(body && body.apply), n: done.length });
+      return send(req, res, 200, { ok: true, applied: !!(body && body.apply === true), candidates: done });
+    }
     if (path === '/api/admin/dashboard' && method === 'GET') {
       const actor = await requireAdmin(req, res);
       if (!actor) return;

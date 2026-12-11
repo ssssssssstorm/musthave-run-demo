@@ -50,29 +50,43 @@ function secrets() {
   };
 }
 
-function tg(method, body, token) {
-  const tok = token || (process.env.TELEGRAM_BOT_TOKEN || '');
-  if (!tok) return Promise.resolve({ ok: false, description: 'no_token' });
+function tgOnce(method, body, tok, timeoutMs) {
   const payload = body ? JSON.stringify(body) : '';
   const options = {
     hostname: 'api.telegram.org',
     path: '/bot' + tok + '/' + method,
     method: body ? 'POST' : 'GET',
     headers: body ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {},
+    // A fresh socket each time: reused keep-alive sockets were reset by Telegram ("net" errors).
+    agent: false,
   };
   return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
     const req = https.request(options, (res) => {
       let d = '';
       res.on('data', (c) => { d += c; });
       res.on('end', () => {
-        try { resolve(JSON.parse(d)); } catch (_) { resolve({ ok: false, description: 'bad_json' }); }
+        try { finish(JSON.parse(d)); } catch (_) { finish({ ok: false, description: 'bad_json', transient: true }); }
       });
     });
-    req.on('error', () => resolve({ ok: false, description: 'net' }));
-    req.setTimeout(20000, () => { try { req.destroy(); } catch (_) {} resolve({ ok: false, description: 'timeout' }); });
+    req.on('error', (e) => finish({ ok: false, description: 'net', code: e && e.code, transient: true }));
+    req.setTimeout(timeoutMs, () => { try { req.destroy(); } catch (_) {} finish({ ok: false, description: 'timeout', transient: true }); });
     if (payload) req.write(payload);
     req.end();
   });
+}
+
+async function tg(method, body, token) {
+  const tok = token || (process.env.TELEGRAM_BOT_TOKEN || '');
+  if (!tok) return { ok: false, description: 'no_token' };
+  let r = await tgOnce(method, body, tok, 8000);
+  for (let i = 0; i < 2 && r && r.transient; i++) {
+    await new Promise((res) => setTimeout(res, 300 + i * 700));
+    r = await tgOnce(method, body, tok, 8000);
+  }
+  if (r && r.transient) console.log('[tg] ' + method + ' failed ' + r.description + (r.code ? ' ' + r.code : ''));
+  return r;
 }
 
 function isStartCommand(text) {
@@ -162,6 +176,29 @@ async function getBotUsername() {
     if (name) return name;
   } catch (_) {}
   return DEFAULT_BOT_USERNAME;
+}
+
+// Referral link: a direct Mini App link works only when the Main Mini App is enabled in BotFather.
+// Otherwise use a /start deep link: the bot stores the payload and answers with the Play button.
+let mainAppCache = { t: 0, on: false };
+async function hasMainWebApp() {
+  if (process.env.MH_TG_STUB === '1') return process.env.MH_TG_STUB_MAIN_APP === '1';
+  const now = Date.now();
+  if (now - mainAppCache.t < 10 * 60 * 1000) return mainAppCache.on;
+  const me = await tg('getMe');
+  if (me && me.ok && me.result) {
+    cachedMe = me;
+    mainAppCache = { t: now, on: !!me.result.has_main_web_app };
+  } else {
+    mainAppCache.t = now - 9 * 60 * 1000; // retry in a minute
+  }
+  return mainAppCache.on;
+}
+
+async function referralLink(userId) {
+  const name = await getBotUsername();
+  const main = await hasMainWebApp();
+  return 'https://t.me/' + name + (main ? '?startapp=ref_' : '?start=ref_') + userId;
 }
 
 function invalidateMe() {
@@ -324,6 +361,8 @@ module.exports = {
   getMe,
   getBotUsername,
   invalidateMe,
+  hasMainWebApp,
+  referralLink,
   DEFAULT_BOT_USERNAME,
   BOT_DISPLAY_NAME,
   secrets,

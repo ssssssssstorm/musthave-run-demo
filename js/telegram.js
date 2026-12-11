@@ -1,6 +1,40 @@
 // Telegram WebApp SDK wrapper + fullscreen / safe-area handling + backend stubs
 window.MH_TG = (function () {
-  const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+  // The SDK is loaded async and may arrive after this file (slow telegram.org): resolve it lazily.
+  let tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+  function refreshTg() {
+    if (!tg && window.Telegram && window.Telegram.WebApp) tg = window.Telegram.WebApp;
+    return tg;
+  }
+
+  // Launch params straight from the URL hash (saved before anything could change it).
+  // Used when the SDK is missing or not ready yet, so the player still gets an account.
+  const HASH_PARAMS = (function () {
+    try {
+      const raw = String(window.__MH_HASH || window.location.hash || '').replace(/^#/, '');
+      return new URLSearchParams(raw);
+    } catch (_) { return new URLSearchParams(''); }
+  })();
+  function hashInitData() {
+    try { return HASH_PARAMS.get('tgWebAppData') || ''; } catch (_) { return ''; }
+  }
+  function hashUser() {
+    try {
+      const d = new URLSearchParams(hashInitData());
+      const u = JSON.parse(d.get('user') || 'null');
+      return u && u.id ? u : null;
+    } catch (_) { return null; }
+  }
+  function platform() {
+    try {
+      const t = refreshTg();
+      if (t && t.platform && t.platform !== 'unknown') return String(t.platform);
+    } catch (_) {}
+    return String(HASH_PARAMS.get('tgWebAppPlatform') || 'unknown');
+  }
+  function isDesktop() {
+    return /^(tdesktop|macos|weba|webk|web|unigram)$/i.test(platform());
+  }
 
   // Online leaderboard API. `?api=<url>` overrides the list for local testing.
   // Try a RU-reachable proxy first (Netlify, once imported — see README), then Render.
@@ -46,7 +80,7 @@ window.MH_TG = (function () {
 
   function tgAtLeast(ver) {
     try {
-      if (!tg || typeof tg.isVersionAtLeast !== 'function') return false;
+      if (!refreshTg() || typeof tg.isVersionAtLeast !== 'function') return false;
       return !!tg.isVersionAtLeast(ver);
     } catch (e) {
       return false;
@@ -55,7 +89,7 @@ window.MH_TG = (function () {
 
   function applySafeAreaVars() {
     const root = document.documentElement;
-    if (!tg) return;
+    if (!refreshTg()) return;
     let sa = { top: 0, bottom: 0, left: 0, right: 0 };
     let ca = { top: 0, bottom: 0, left: 0, right: 0 };
     try { if (tg.safeAreaInset) sa = tg.safeAreaInset; } catch (e) {}
@@ -73,9 +107,11 @@ window.MH_TG = (function () {
   }
 
   function tryFullscreen() {
-    if (!tg) return;
+    if (!refreshTg()) return;
     try {
       if (typeof tg.expand === 'function') tg.expand();
+      // Desktop clients (macOS, Windows, web) do not need fullscreen, and on macOS it can leave the window blank.
+      if (isDesktop()) return;
       const canFs = typeof tg.requestFullscreen === 'function' && tgAtLeast('8.0');
       if (canFs && !tg.isFullscreen) {
         tg.requestFullscreen();
@@ -89,7 +125,7 @@ window.MH_TG = (function () {
   }
 
   function setChromeTheme(kind) {
-    if (!tg) return;
+    if (!refreshTg()) return;
     try {
       const col = kind === 'sunset' ? '#2A154B' : '#120624';
       if (typeof tg.setHeaderColor === 'function' && tgAtLeast('6.1')) tg.setHeaderColor(col);
@@ -97,10 +133,20 @@ window.MH_TG = (function () {
     } catch (_) {}
   }
 
+  let inited = false;
   function init() {
-    warmUp();
-    setTimeout(() => { flushPending().catch(() => {}); }, 1500);
-    if (!tg) return;
+    if (!inited) {
+      warmUp();
+      setTimeout(() => { flushPending().catch(() => {}); }, 2500);
+    }
+    if (!refreshTg()) {
+      // SDK not here yet: finish the setup as soon as it loads.
+      window.__MH_SDK_LOADED = function () { try { init(); } catch (_) {} };
+      inited = true;
+      return;
+    }
+    if (inited === 'tg') return;
+    inited = 'tg';
     try {
       if (typeof tg.ready === 'function') tg.ready();
       tryFullscreen();
@@ -132,7 +178,7 @@ window.MH_TG = (function () {
   }
 
   function haptic(type = 'light') {
-    if (!tg || !tg.HapticFeedback) return;
+    if (!refreshTg() || !tg.HapticFeedback || isDesktop()) return;
     try {
       if (type === 'error' || type === 'success' || type === 'warning') {
         tg.HapticFeedback.notificationOccurred(type);
@@ -143,8 +189,12 @@ window.MH_TG = (function () {
   }
 
   function getInitData() {
-    const app = (window.Telegram && window.Telegram.WebApp) || tg;
-    return app && typeof app.initData === 'string' && app.initData.length > 20 ? app.initData : '';
+    const app = refreshTg();
+    try {
+      if (app && typeof app.initData === 'string' && app.initData.length > 20) return app.initData;
+    } catch (_) {}
+    const h = hashInitData();
+    return h && h.length > 20 ? h : '';
   }
 
   function isTelegram() {
@@ -205,55 +255,94 @@ window.MH_TG = (function () {
     }
   }
 
+  // Results that could not be saved are kept here and resent (with fresh launch data) later.
   function readPending() {
-    try { return JSON.parse(localStorage.getItem(PENDING_KEY) || '[]') || []; } catch (_) { return []; }
+    try {
+      const list = JSON.parse(localStorage.getItem(PENDING_KEY) || '[]') || [];
+      const cut = Date.now() - 3 * 24 * 3600 * 1000;
+      return list.filter(function (it) { return it && it.clientRunId && (!it.t || it.t > cut); });
+    } catch (_) { return []; }
   }
   function writePending(list) {
-    try { localStorage.setItem(PENDING_KEY, JSON.stringify(list.slice(-5))); } catch (_) {}
+    try { localStorage.setItem(PENDING_KEY, JSON.stringify(list.slice(-20))); } catch (_) {}
+  }
+  function addPending(item) {
+    const list = readPending().filter(function (it) { return it.clientRunId !== item.clientRunId; });
+    list.push(item);
+    writePending(list);
+  }
+  function removePending(id) {
+    writePending(readPending().filter(function (it) { return it.clientRunId !== id; }));
   }
 
   async function postScore(item) {
+    const initData = getInitData();
+    if (!initData) throw new Error('not_telegram');
+    // Never store launch data with a queued result: always send the current one (old data expires).
+    const body = { initData: initData, score: item.score, runStats: item.runStats || {}, clientRunId: item.clientRunId };
     return apiFetch('/api/score', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(item),
-    });
+      body: JSON.stringify(body),
+    }, 20000);
   }
 
-  // Retry scores that could not be delivered (offline / server asleep); drops ones the server answered
+  // Final answers: the server stored the run (accepted or not) or refused it for good.
+  function isFinal(r) {
+    if (!r) return false;
+    if (r.status === 200) return true;
+    if (r.status === 400 || r.status === 413) return true;
+    if (r.status === 403 && r.data && r.data.error === 'banned') return true;
+    if (r.status === 429 && r.data && r.data.error === 'daily_cap') return true;
+    return false;
+  }
+
+  let flushing = false;
   async function flushPending() {
+    if (flushing) return;
     const list = readPending();
-    if (!list.length) return;
-    const keep = [];
-    for (const item of list) {
-      try {
-        const r = await postScore(item);
-        if (r.status >= 500) keep.push(item);
-      } catch (_) {
-        keep.push(item);
+    if (!list.length || !getInitData()) return;
+    flushing = true;
+    try {
+      for (const item of list) {
+        try {
+          const r = await postScore(item);
+          if (isFinal(r)) removePending(item.clientRunId);
+        } catch (_) {}
+        await new Promise(function (res) { setTimeout(res, 2700); });
       }
+    } finally {
+      flushing = false;
     }
-    writePending(keep);
   }
 
   let lastSubmit = Promise.resolve(null);
   function submitScore(score, runStats, clientRunId) {
-    const initData = getInitData();
-    if (!initData) {
+    if (!getInitData()) {
       lastSubmit = Promise.resolve({ ok: false, offline: true, error: 'not_telegram' });
       return lastSubmit;
     }
-    const item = { initData, score, runStats: runStats || {}, clientRunId };
+    const item = { score: score, runStats: runStats || {}, clientRunId: clientRunId, t: Date.now() };
+    // Keep it in the queue until the server confirms, so closing the app mid-send loses nothing.
+    addPending(item);
     lastSubmit = (async () => {
-      try {
-        const r = await postScore(item);
-        if (r.status >= 500) throw new Error('server_' + r.status);
-        flushPending().catch(() => {});
-        return Object.assign({ status: r.status }, r.data);
-      } catch (e) {
-        writePending(readPending().concat([item]));
-        return { ok: false, offline: true, error: 'network' };
+      const waits = [0, 2000, 5000, 10000];
+      let last = null;
+      for (let i = 0; i < waits.length; i++) {
+        if (waits[i]) await new Promise(function (res) { setTimeout(res, waits[i]); });
+        try {
+          const r = await postScore(item);
+          last = r;
+          if (isFinal(r)) {
+            removePending(clientRunId);
+            if (r.status === 200) flushPending().catch(() => {});
+            return Object.assign({ status: r.status }, r.data);
+          }
+        } catch (e) {
+          last = null;
+        }
       }
+      return Object.assign({ ok: false, offline: true, queued: true, error: 'network' }, last ? { status: last.status } : {});
     })();
     return lastSubmit;
   }
@@ -268,12 +357,14 @@ window.MH_TG = (function () {
   }
 
   function getWebApp() {
-    return (window.Telegram && window.Telegram.WebApp) || tg || null;
+    return refreshTg() || null;
   }
 
   function getUser() {
     const app = getWebApp();
-    const u = app && app.initDataUnsafe && app.initDataUnsafe.user ? app.initDataUnsafe.user : null;
+    let u = null;
+    try { u = app && app.initDataUnsafe && app.initDataUnsafe.user ? app.initDataUnsafe.user : null; } catch (_) {}
+    if (!u) u = hashUser();
     if (u) {
       return {
         id: String(u.id),
@@ -313,6 +404,10 @@ window.MH_TG = (function () {
       }
     } catch (_) {}
     try {
+      const sp = new URLSearchParams(hashInitData()).get('start_param') || HASH_PARAMS.get('tgWebAppStartParam');
+      if (sp) return String(sp);
+    } catch (_) {}
+    try {
       const q = new URLSearchParams(window.location.search);
       return q.get('tgWebAppStartParam') || q.get('startapp') || q.get('start') || '';
     } catch (_) { return ''; }
@@ -324,16 +419,22 @@ window.MH_TG = (function () {
     return CONFIG.botUsername;
   }
 
+  // The server knows whether the bot has a Main Mini App and sends the right link; this is the fallback.
+  let serverRefLink = '';
+  function setReferralLink(link) {
+    if (typeof link === 'string' && /^https:\/\/t\.me\//.test(link)) serverRefLink = link;
+  }
   function referralLink(userId) {
     const id = userId || (getUser() && getUser().id);
     if (!id || id === 'demo-player') return '';
-    return 'https://t.me/' + CONFIG.botUsername + '?startapp=ref_' + id;
+    if (serverRefLink) return serverRefLink;
+    return 'https://t.me/' + CONFIG.botUsername + '?start=ref_' + id;
   }
 
   function shareReferral(userId) {
     const link = referralLink(userId);
     if (!link) return false;
-    const text = 'Сыграй в MUSTHAVE RUN — собери фрукты с Коржиком и помоги ему с новым ароматом!';
+    const text = 'Сыграй в MUSTHAVE RUN! Собери фрукты с Коржиком и помоги ему с новым ароматом!';
     const share = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text);
     return openTelegramLink(share);
   }
@@ -397,6 +498,7 @@ window.MH_TG = (function () {
     openTelegramLink,
     getStartParam,
     referralLink,
+    setReferralLink,
     setBotUsername,
     shareReferral,
     openSession,
@@ -407,5 +509,8 @@ window.MH_TG = (function () {
     warmUp,
     isTelegram,
     getInitData,
+    isDesktop,
+    platform,
+    pendingCount: function () { return readPending().length; },
   };
 })();

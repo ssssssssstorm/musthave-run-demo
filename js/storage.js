@@ -119,17 +119,44 @@ window.MH_STORAGE = (function () {
     return state;
   }
 
+  // Each Telegram account on a device gets its own save (lives, record). The old shared save
+  // is handed to the first account that opens the game after the update.
+  let activeKey = STORAGE_KEY;
+  function userId() {
+    try {
+      const u = window.MH_TG && MH_TG.getUser && MH_TG.getUser();
+      if (u && u.isTelegram && u.id) return String(u.id);
+    } catch (_) {}
+    return '';
+  }
+  function readSave() {
+    const id = userId();
+    if (!id) { activeKey = STORAGE_KEY; return getStore().getItem(STORAGE_KEY); }
+    activeKey = STORAGE_KEY + '_u' + id;
+    const own = getStore().getItem(activeKey);
+    if (own) return own;
+    const legacy = getStore().getItem(STORAGE_KEY);
+    if (!legacy) return null;
+    try {
+      const o = JSON.parse(legacy);
+      if (o && o.owner && String(o.owner) !== id) return null;
+      o.owner = id;
+      getStore().setItem(STORAGE_KEY, JSON.stringify(o));
+      return JSON.stringify(o);
+    } catch (_) { return null; }
+  }
+
   function load() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('reset') === '1') {
-      try { getStore().removeItem(STORAGE_KEY); } catch (e) {}
+      try { readSave(); getStore().removeItem(activeKey); getStore().removeItem(STORAGE_KEY); } catch (e) {}
     }
 
     const username = resolveUsername();
     const maxLives = getMaxLives(username);
     let state = defaultState(maxLives);
     try {
-      const raw = getStore().getItem(STORAGE_KEY);
+      const raw = readSave();
       if (raw) {
         state = Object.assign(defaultState(DEFAULT_MAX_LIVES), JSON.parse(raw));
       }
@@ -170,7 +197,7 @@ window.MH_STORAGE = (function () {
 
   function save(state) {
     try {
-      getStore().setItem(STORAGE_KEY, JSON.stringify(state));
+      getStore().setItem(activeKey, JSON.stringify(state));
     } catch (_) {}
   }
 
@@ -202,7 +229,8 @@ window.MH_STORAGE = (function () {
     const atBump = at && at > prevAt;
     if (epochBump || atBump) {
       const cap = maxLives || state.maxLives || DEFAULT_MAX_LIVES;
-      state.lives = cap;
+      // Refill to the full cap, but never take away bonus lives above it.
+      state.lives = Math.max(cap, state.lives || 0);
       state.depletedAt = null;
       state.maxLives = cap;
       state.resetEpoch = epoch || prevEpoch;

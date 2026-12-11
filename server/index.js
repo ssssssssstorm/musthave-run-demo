@@ -30,7 +30,7 @@ const LIMITS = {
   fruitsPerSec: 6,
   fruitSlack: 20,
   maxPointsPerFruit: 25, // golden (5) at x5 combo
-  dailySlack: 1,         // runs per rolling 24h = daily lives + slack
+  dailySlack: 3,         // runs per rolling 24h = daily lives + slack (client and server clocks/refills can drift)
   minSubmitGapMs: 2500,  // per user
 };
 
@@ -283,16 +283,44 @@ async function rankOf(client, tgId, seasonId) {
 }
 
 // ---------------- handlers ----------------
+// Every score submission that did not end up in the runs table is recorded here,
+// so lost results can be found (and restored) later.
+function logScoreAttempt(tgId, status, error, body, ip) {
+  try {
+    const rs = (body && body.runStats) || {};
+    const score = intIn(+(body && body.score), 0, 2147483647) ? +body.score : null;
+    const rt = intIn(+rs.runTimeMs, 0, 2147483647) ? +rs.runTimeMs : null;
+    const crid = body && typeof body.clientRunId === 'string' ? body.clientRunId.slice(0, 40) : null;
+    console.log('[score] fail status=' + status + ' error=' + error + ' user=' + (tgId || '-') + ' score=' + score + ' t=' + rt);
+    pool.query(
+      'INSERT INTO score_attempts (tg_id, status, error, score, run_time_ms, client_run_id, ip_hash) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [tgId || null, status, String(error || '').slice(0, 64), score, rt, crid, ipHash(ip)]
+    ).catch(() => {});
+  } catch (_) {}
+}
+
 async function handleScore(req, res) {
   const ip = clientIp(req);
-  if (!rateLimit('ip-score:' + ip, 20, 20 / 60)) return send(req, res, 429, { ok: false, error: 'rate_limited' });
+  // Russian players all arrive through one proxy, so the IP limit is only a coarse flood guard;
+  // the real limit is per Telegram user (below).
+  if (!rateLimit('ip-score:' + ip, 600, 600 / 60)) return send(req, res, 429, { ok: false, error: 'rate_limited' });
   const body = await readJson(req);
   const auth = validateInitData(body.initData);
-  if (!auth.ok) return send(req, res, 401, { ok: false, error: auth.error });
+  if (!auth.ok) {
+    logScoreAttempt(null, 401, auth.error, body, ip);
+    return send(req, res, 401, { ok: false, error: auth.error });
+  }
   const u = auth.user;
+  if (!rateLimit('u-score:' + u.id, 12, 12 / 60)) {
+    logScoreAttempt(u.id, 429, 'rate_limited', body, ip);
+    return send(req, res, 429, { ok: false, error: 'rate_limited', retry: true });
+  }
   const seasonId = await meta.currentSeason();
   try { await gate.assertSubscribedOrThrow(u); } catch (e) {
-    if (e.payload) return send(req, res, e.status || 403, e.payload);
+    if (e.payload) {
+      logScoreAttempt(u.id, e.status || 403, e.payload.error, body, ip);
+      return send(req, res, e.status || 403, e.payload);
+    }
     throw e;
   }
 
@@ -323,7 +351,8 @@ async function handleScore(req, res) {
     const now = Date.now();
     if (now - (lastSubmit.get(u.id) || 0) < LIMITS.minSubmitGapMs) {
       await client.query('ROLLBACK');
-      return send(req, res, 429, { ok: false, error: 'too_fast' });
+      logScoreAttempt(u.id, 429, 'too_fast', body, ip);
+      return send(req, res, 429, { ok: false, error: 'too_fast', retry: true });
     }
     lastSubmit.set(u.id, now);
     const safeScore = intIn(score, 0, 2147483647) ? score : 0;
@@ -332,20 +361,21 @@ async function handleScore(req, res) {
     // Extra daily runs equal the bonuses actually earned on accepted 24h runs (plus this run, if it is plausible).
     const currentBonus = reason ? 0 : Math.min(claimedBonus, expectedBonus);
     if (!reason) rs.bonusLives = currentBonus;
-    const cut = await sessionApi.livesCutoff(client, u.id);
+    const vipNow = !!(prow && prow.is_vip) || (await meta.isVipUsername(u.username));
+    const cut = await sessionApi.livesCutoff(client, u.id, vipNow);
     const bonusWin = sessionApi.dailyWindow([u.id], cut.cutoff);
     const prevBonus = await client.query(
       `SELECT COALESCE(SUM(GREATEST(0, LEAST(3, COALESCE((stats->>'bonusLives')::int, 0)))), 0)::int AS bonus
        FROM runs WHERE tg_id = $1 AND accepted = true AND ` + bonusWin.sql,
       bonusWin.params
     );
-    const vipNow = !!(prow && prow.is_vip) || (await meta.isVipUsername(u.username));
     const grantBonus = await sessionApi.grantsLast24h(client, u.id, cut.cutoff);
     const maxRuns = (vipNow ? VIP_LIVES : DEFAULT_LIVES) + LIMITS.dailySlack + (prevBonus.rows[0].bonus || 0) + currentBonus + grantBonus;
     const cntWin = sessionApi.dailyWindow([u.id], cut.cutoff);
     const cnt = await client.query(`SELECT COUNT(*)::int AS n FROM runs WHERE tg_id = $1 AND ` + cntWin.sql, cntWin.params);
     if (cnt.rows[0].n >= maxRuns) {
       await client.query('ROLLBACK');
+      logScoreAttempt(u.id, 429, 'daily_cap', body, ip);
       return send(req, res, 429, { ok: false, error: 'daily_cap', maxRuns });
     }
     const safeTime = intIn(runTimeMs, 0, 2147483647) ? runTimeMs : 0;
@@ -375,6 +405,7 @@ async function handleScore(req, res) {
     return send(req, res, 200, { ok: true, accepted: !reason, reason: reason || undefined, isNewBest, best: rk ? rk.best : 0, rank: rk ? rk.rank : null });
   } catch (e) {
     try { await client.query('ROLLBACK'); } catch (_) {}
+    logScoreAttempt(u.id, 500, 'server_error', body, ip);
     throw e;
   } finally {
     client.release();
@@ -384,7 +415,7 @@ async function handleScore(req, res) {
 async function handleLeaderboard(req, res, url) {
   const seasonId = await meta.currentSeason();
   const ip = clientIp(req);
-  if (!rateLimit('ip-lb:' + ip, 40, 40 / 60)) return send(req, res, 429, { ok: false, error: 'rate_limited' });
+  if (!rateLimit('ip-lb:' + ip, 900, 900 / 60)) return send(req, res, 429, { ok: false, error: 'rate_limited' });
   const limit = Math.max(1, Math.min(50, parseInt(url.searchParams.get('limit') || '50', 10) || 50));
   const initData = req.headers['x-telegram-init-data'];
   let me = null;
@@ -448,7 +479,7 @@ function sendOpenCors(req, res, status, body) {
 
 async function handleClientLog(req, res) {
   const ip = clientIp(req);
-  if (!rateLimit('ip-clog:' + ip, 8, 8 / 60)) return sendOpenCors(req, res, 429, { ok: false, error: 'rate_limited' });
+  if (!rateLimit('ip-clog:' + ip, 120, 120 / 60)) return sendOpenCors(req, res, 429, { ok: false, error: 'rate_limited' });
   let body;
   try { body = await readJson(req, 8 * 1024); } catch (e) { return sendOpenCors(req, res, 400, { ok: false }); }
   const clip = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');

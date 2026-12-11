@@ -2,7 +2,7 @@
 'use strict';
 
 const SEED_VIPS = ['pnkmnmr', 'musthave_pinkman', 'ttvwraithh', 'andreisibiriakov', 've1er8'];
-const ADMIN_USERNAMES = ['ttvwraithh', 'pnkmnmr', 'musthave_pinkman'];
+const ADMIN_USERNAMES = ['ttvwraithh', 'pnkmnmr', 'pnkmnmrp', 'musthave_pinkman'];
 const DEFAULT_LIVES = 5;
 const VIP_LIVES = 100;
 const REF_DAILY_CAP = 10;
@@ -72,10 +72,29 @@ CREATE TABLE IF NOT EXISTS admin_audit (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS admin_audit_created ON admin_audit (created_at DESC);
+CREATE TABLE IF NOT EXISTS score_attempts (
+  id BIGSERIAL PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  tg_id BIGINT,
+  status INT,
+  error TEXT,
+  score INT,
+  run_time_ms INT,
+  client_run_id TEXT,
+  ip_hash TEXT
+);
+CREATE INDEX IF NOT EXISTS score_attempts_created ON score_attempts (created_at DESC);
 UPDATE players SET is_vip = true
   WHERE lower(regexp_replace(coalesce(username, ''), '^@', '')) IN
     (SELECT username FROM vip_usernames);
 `;
+
+// Start of the current day in Moscow time (UTC+3, no DST) as a Date.
+function mskDayStart(now) {
+  const t = (now ? new Date(now).getTime() : Date.now()) + 3 * 3600 * 1000;
+  const d = new Date(t);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - 3 * 3600 * 1000);
+}
 
 function normUser(raw) {
   return String(raw || '').trim().replace(/^@+/, '').toLowerCase();
@@ -192,6 +211,7 @@ module.exports = {
   BOT_USERNAME,
   SCHEMA_EXTRA,
   normUser,
+  mskDayStart,
   isAdminUsername,
   createMeta,
 };

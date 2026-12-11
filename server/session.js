@@ -1,7 +1,7 @@
 // Player session: upsert, referral qualification, pending life grants.
 'use strict';
 
-const { REF_DAILY_CAP, BOT_USERNAME, DEFAULT_LIVES, VIP_LIVES } = require('./meta');
+const { REF_DAILY_CAP, BOT_USERNAME, DEFAULT_LIVES, VIP_LIVES, mskDayStart } = require('./meta');
 const tgBot = require('./telegram-bot');
 
 function parseRef(raw) {
@@ -35,7 +35,8 @@ function createSession(pool, meta, gate) {
     return r.rows[0];
   }
 
-  async function livesCutoff(client, tgId) {
+  // VIP lives refill every day at 00:00 Moscow time: the day start acts as a lives reset for them.
+  async function livesCutoff(client, tgId, isVip) {
     const epoch = parseInt(await meta.getSetting('reset_epoch', '0'), 10) || 0;
     const resetAt = await meta.getSetting('reset_at', '');
     let playerAt = null;
@@ -53,6 +54,10 @@ function createSession(pool, meta, gate) {
     if (playerAt) {
       const d = new Date(playerAt).getTime();
       if (Number.isFinite(d) && d > ts) ts = d;
+    }
+    if (isVip) {
+      const d = mskDayStart().getTime();
+      if (d > ts) ts = d;
     }
     return {
       epoch,
@@ -100,20 +105,25 @@ function createSession(pool, meta, gate) {
         if (r.rows[0] && r.rows[0].start_payload) raw = r.rows[0].start_payload;
       } catch (_) {}
     }
-    return parseRef(raw);
+    const id = parseRef(raw);
+    if (id) return id;
+    try {
+      const r = await pool.query('SELECT inviter_tg_id FROM referrals WHERE invitee_tg_id = $1 AND qualified = false', [userId]);
+      if (r.rows[0]) return Number(r.rows[0].inviter_tg_id);
+    } catch (_) {}
+    return null;
   }
 
   async function maybeQualifyReferral(client, user, row, inviterId, subOk) {
     if (!inviterId || inviterId === user.id) return { ok: false, reason: 'no_or_self' };
-    if (!subOk) return { ok: false, reason: 'gate' };
-    // Invitee must be new: first insert, or no prior runs and no prior referral.
+    // Invitee must be new: no runs before the referral.
     const runs = await client.query('SELECT COUNT(*)::int AS n FROM runs WHERE tg_id = $1', [user.id]);
     if (runs.rows[0].n > 0) return { ok: false, reason: 'not_new' };
     const existing = await client.query('SELECT invitee_tg_id, qualified FROM referrals WHERE invitee_tg_id = $1', [user.id]);
     if (existing.rows.length && existing.rows[0].qualified) return { ok: false, reason: 'already' };
 
     const inviter = await client.query('SELECT tg_id, banned FROM players WHERE tg_id = $1', [inviterId]);
-    // Inviter may not be in players yet — still allow if they /start-ed, else insert a stub? Require existing player or bot_user.
+    // The inviter may not have opened the game yet: accept anyone who started the bot.
     if (!inviter.rows.length) {
       const bu = await client.query('SELECT tg_id FROM bot_users WHERE tg_id = $1', [inviterId]);
       if (!bu.rows.length) return { ok: false, reason: 'unknown_inviter' };
@@ -125,15 +135,36 @@ function createSession(pool, meta, gate) {
       return { ok: false, reason: 'inviter_banned' };
     }
 
+    if (!subOk) {
+      // Not subscribed yet: remember who invited them, count it once they subscribe.
+      if (!existing.rows.length) {
+        await client.query('SAVEPOINT ref_pending');
+        try {
+          await client.query(
+            `INSERT INTO referrals (invitee_tg_id, inviter_tg_id, qualified) VALUES ($1, $2, false)
+             ON CONFLICT (invitee_tg_id) DO NOTHING`,
+            [user.id, inviterId]
+          );
+          await client.query('RELEASE SAVEPOINT ref_pending');
+        } catch (e) {
+          await client.query('ROLLBACK TO SAVEPOINT ref_pending');
+        }
+      }
+      return { ok: false, reason: 'gate', pending: true };
+    }
+
     if (!existing.rows.length) {
+      await client.query('SAVEPOINT ref_ins');
       try {
         await client.query(
           `INSERT INTO referrals (invitee_tg_id, inviter_tg_id, qualified, qualified_at)
            VALUES ($1, $2, true, now())`,
           [user.id, inviterId]
         );
+        await client.query('RELEASE SAVEPOINT ref_ins');
       } catch (e) {
-        // unique or self-ref
+        // unique or self-ref: keep the outer transaction usable
+        await client.query('ROLLBACK TO SAVEPOINT ref_ins');
         return { ok: false, reason: 'dup' };
       }
     } else {
@@ -144,6 +175,7 @@ function createSession(pool, meta, gate) {
       );
     }
     await client.query('UPDATE players SET invited_by = COALESCE(invited_by, $2) WHERE tg_id = $1', [user.id, inviterId]);
+    console.log('[ref] qualified invitee=' + user.id + ' inviter=' + inviterId);
 
     const invCut = await livesCutoff(client, inviterId);
     const win = dailyWindow([inviterId], invCut.cutoff);
@@ -204,11 +236,12 @@ function createSession(pool, meta, gate) {
   async function handleSession(req, res, ctx) {
     const { readJson, send, validateInitData, rateLimit, clientIp } = ctx;
     const ip = clientIp(req);
-    if (!rateLimit('ip-session:' + ip, 30, 30 / 60)) return send(req, res, 429, { ok: false, error: 'rate_limited' });
+    if (!rateLimit('ip-session:' + ip, 900, 900 / 60)) return send(req, res, 429, { ok: false, error: 'rate_limited' });
     const body = await readJson(req);
     const auth = validateInitData(body.initData);
     if (!auth.ok) return send(req, res, 401, { ok: false, error: auth.error });
     const u = auth.user;
+    if (!rateLimit('u-session:' + u.id, 20, 20 / 60)) return send(req, res, 429, { ok: false, error: 'rate_limited' });
     const startParam = typeof body.startParam === 'string' ? body.startParam.slice(0, 64) : '';
 
     const client = await pool.connect();
@@ -223,11 +256,11 @@ function createSession(pool, meta, gate) {
       const subOk = !!(sub.subscribed || sub.bypass || sub.inactive || !sub.required);
       const inviterId = await resolveStartParam(u.id, startParam);
       const ref = await maybeQualifyReferral(client, u, row, inviterId, subOk);
-      const cut = await livesCutoff(client, u.id);
+      const vip = !!(row.is_vip) || (await meta.isVipUsername(u.username));
+      const cut = await livesCutoff(client, u.id, vip);
       const claimed = await claimGrants(client, u.id, cut.cutoff);
       const stats = await referralStats(client, u.id);
       await client.query('COMMIT');
-      const vip = !!(row.is_vip) || (await meta.isVipUsername(u.username));
       return send(req, res, 200, {
         ok: true,
         vip,
@@ -251,7 +284,7 @@ function createSession(pool, meta, gate) {
         },
         referral: {
           invited: stats.invited,
-          link: 'https://t.me/' + (await tgBot.getBotUsername()) + '?startapp=ref_' + u.id,
+          link: await tgBot.referralLink(u.id),
           applied: ref && ref.ok && ref.credited ? true : undefined,
         },
         botUsername: await tgBot.getBotUsername(),
@@ -268,11 +301,12 @@ function createSession(pool, meta, gate) {
   async function handleSubCheck(req, res, ctx) {
     const { readJson, send, validateInitData, rateLimit, clientIp } = ctx;
     const ip = clientIp(req);
-    if (!rateLimit('ip-sub:' + ip, 20, 20 / 60)) return send(req, res, 429, { ok: false, error: 'rate_limited' });
+    if (!rateLimit('ip-sub:' + ip, 900, 900 / 60)) return send(req, res, 429, { ok: false, error: 'rate_limited' });
     const body = await readJson(req);
     const auth = validateInitData(body.initData);
     if (!auth.ok) return send(req, res, 401, { ok: false, error: auth.error });
     const u = auth.user;
+    if (!rateLimit('u-sub:' + u.id, 20, 20 / 60)) return send(req, res, 429, { ok: false, error: 'rate_limited' });
     const client = await pool.connect();
     try {
       await client.query('BEGIN');

@@ -14,6 +14,9 @@ function membershipPasses(result) {
   return false;
 }
 
+// Telegram answers these for users who are simply not in the channel: a definite "not subscribed".
+const NOT_MEMBER_RE = /PARTICIPANT_ID_INVALID|member not found|USER_NOT_PARTICIPANT|user not found/i;
+
 function isBotNotAdminError(desc) {
   return BOT_NOT_ADMIN_RE.test(String(desc || ''));
 }
@@ -108,7 +111,10 @@ function createGate(pool, meta) {
       } catch (_) {}
     }
 
-    const r = await tgBot.getChatMember(CHANNEL.chatId, user.id);
+    let r = await tgBot.getChatMember(CHANNEL.chatId, user.id);
+    if (!r.ok && NOT_MEMBER_RE.test(String(r.description || ''))) {
+      r = { ok: true, result: { status: 'left' } };
+    }
     if (!r.ok) {
       if (isBotNotAdminError(r.description)) {
         botAdmin = { t: Date.now(), ok: false, err: r.description || 'inaccessible', checked: true };
@@ -141,10 +147,24 @@ function createGate(pool, meta) {
     };
   }
 
-  // For /api/score: reject only when the gate is truly active and the user is not subscribed.
+  // For /api/score: never lose a run because of a Telegram hiccup.
+  // A player whose subscription was confirmed in the last 24 h passes without a new Telegram call;
+  // a transient check error passes too (the menu gate already checked them before the run).
+  // Only a definite "not a member" answer rejects the score.
   async function assertSubscribedOrThrow(user) {
-    const r = await checkUser(user, { force: false });
-    if (r.bypass || !r.required || r.inactive || r.subscribed || r.open && !r.required) return r;
+    try {
+      const row = await pool.query('SELECT sub_status, sub_checked_at FROM players WHERE tg_id = $1', [user.id]);
+      const p = row.rows[0];
+      if (p && p.sub_status === 'ok' && p.sub_checked_at && Date.now() - new Date(p.sub_checked_at).getTime() < 24 * 3600 * 1000) {
+        return { ok: true, subscribed: true, cached: true };
+      }
+    } catch (_) {}
+    const r = await checkUser(user, { force: true });
+    if (r.bypass || !r.required || r.inactive || r.subscribed) return r;
+    if (r.error === 'check_failed') {
+      console.log('[gate] score accepted despite failed check user=' + user.id);
+      return r;
+    }
     if (r.gate && r.gate.active && !r.subscribed) {
       const err = new Error('not_subscribed');
       err.status = 403;

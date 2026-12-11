@@ -7,6 +7,7 @@
   <script>
   /* ES5 only: runs before anything else. Sets a <base> on GitHub Pages and catches boot errors. */
   (function () {
+    try { window.__MH_HASH = String(location.hash || ''); } catch (e0) {}
     try {
       if (location.hostname.indexOf('github.io') !== -1 && location.pathname.indexOf('/musthave-run-demo') === 0) {
         var b = document.createElement('base');
@@ -78,13 +79,26 @@
         try { window.MH_LOG(code, detail); } catch (e4) {}
         return;
       }
+      /* Errors from scripts we do not own (the Telegram SDK, client extensions) arrive as
+         "Script error." and must not cover a game that is about to start: log them, and show
+         the screen only if the game really did not boot. */
+      if (code === 'SCRIPT' || code === 'TGSDK') {
+        try { window.MH_LOG(code, detail); } catch (e7) {}
+        setTimeout(function () {
+          if (!window.__MH_BOOTED) window.__MH_SHOW_CRASH(code);
+        }, 6000);
+        return;
+      }
+      window.__MH_SHOW_CRASH(code);
+      try { window.MH_LOG(code, detail); } catch (e5) {}
+    };
+    window.__MH_SHOW_CRASH = function (code) {
       var el = document.getElementById('mh-crash');
       if (!el) return;
       el.className = 'is-on';
       el.style.display = 'block';
       var c = document.getElementById('mh-crash-code');
       if (c) c.textContent = String(code || 'JS').slice(0, 24);
-      try { window.MH_LOG(code, detail); } catch (e5) {}
     };
     window.onerror = function (msg, src, line, col, err) {
       var code = codeFrom(msg, src);
@@ -198,7 +212,7 @@
           </button>
 
           <button id="btn-invite" class="px-btn px-btn-peach" type="button">
-            <span>ПРИГЛАСИ ДРУГА — ПОЛУЧИ ЖИЗНЬ</span>
+            <span>ПРИГЛАСИ ДРУГА И ПОЛУЧИ ЖИЗНЬ</span>
           </button>
           <div id="invite-count" class="invite-count hidden">Друзей приглашено: 0</div>
           <button id="btn-admin" class="px-btn-ghost hidden" type="button">АДМИНКА</button>
@@ -215,7 +229,7 @@
           <div class="sub-badge">MUSTHAVE</div>
           <h2 class="card-title">Подпишись на канал MUSTHAVE, чтобы играть</h2>
           <p class="card-desc">
-            Канал @musthavetobacco — без подписки Коржик на забег не выйдет.
+            Канал @musthavetobacco: без подписки Коржик на забег не выйдет.
           </p>
 
           <div id="sub-status" class="sub-status hidden"></div>
@@ -224,7 +238,7 @@
             ОТКРЫТЬ КАНАЛ
           </button>
           <button id="btn-check-sub" class="px-btn px-btn-pink" type="button">
-            Я ПОДПИСАЛСЯ — ПРОВЕРИТЬ
+            Я ПОДПИСАЛСЯ, ПРОВЕРИТЬ
           </button>
           <button id="btn-sub-back" class="px-btn-ghost" type="button">
             НАЗАД
@@ -256,7 +270,7 @@
           <div id="go-lives-row" class="go-lives-row"></div>
 
           <button id="btn-go-invite" class="px-btn px-btn-peach px-btn-sm go-invite" type="button">
-            ПРИГЛАСИ ДРУГА — ПОЛУЧИ ЖИЗНЬ
+            ПРИГЛАСИ ДРУГА И ПОЛУЧИ ЖИЗНЬ
           </button>
           <div id="go-invite-count" class="invite-count hidden">Друзей приглашено: 0</div>
 
@@ -313,7 +327,7 @@
   /* Do not load telegram-web-app.js synchronously: if telegram.org hangs, the page stays blank.
      Give it 1.5s, then start the game either way. */
   (function () {
-    var VERSION = '16';
+    var VERSION = '17';
     var files = [
       'js/sprites.js?v=' + VERSION,
       'js/audio.js?v=' + VERSION,
@@ -341,7 +355,10 @@
     var ts = document.createElement('script');
     ts.src = 'https://telegram.org/js/telegram-web-app.js';
     ts.async = true;
-    ts.onload = loadGame;
+    ts.onload = function () {
+      loadGame();
+      try { if (window.__MH_SDK_LOADED) window.__MH_SDK_LOADED(); } catch (e) {}
+    };
     ts.onerror = loadGame;
     document.head.appendChild(ts);
     setTimeout(loadGame, 1500);

@@ -384,6 +384,7 @@
       if (r.referral) {
         serverMeta.invited = r.referral.invited || 0;
         serverMeta.referralLink = r.referral.link || '';
+        if (MH_TG.setReferralLink) MH_TG.setReferralLink(serverMeta.referralLink);
       }
       if (r.admin && btnAdmin) btnAdmin.classList.remove('hidden');
       serverMeta.ready = true;
@@ -2591,7 +2592,7 @@
     const inTg = MH_TG.isTelegram();
     if (!inTg) ratingList.appendChild(ratingNote('ОТКРОЙ ИГРУ В TELEGRAM, ЧТОБЫ ПОПАСТЬ В РЕЙТИНГ', 'hint'));
     const top = data.top || [];
-    if (!top.length) ratingList.appendChild(ratingNote('ПОКА ПУСТО — СТАНЬ ПЕРВЫМ!'));
+    if (!top.length) ratingList.appendChild(ratingNote('ПОКА ПУСТО. СТАНЬ ПЕРВЫМ!'));
     top.forEach((e) => ratingList.appendChild(ratingRow(e)));
     const me = data.me;
     if (inTg && me && !me.inTop) {
@@ -2681,7 +2682,7 @@
   btnSubscribe.addEventListener('click', () => {
     MH_AUDIO.click();
     MH_TG.openChannel();
-    subStatus.textContent = 'Канал открыт! Нажми «Я подписался — проверить»';
+    subStatus.textContent = 'Канал открыт! Нажми «Я подписался, проверить»';
     subStatus.classList.remove('hidden', 'ok');
   });
 
@@ -3454,7 +3455,17 @@
       missed: st.missed || 0,
       bonusLives: st.bonusLives || 0,
       doubles: doubleJumpCount,
-    }, WORLD.runId).catch(() => {});
+    }, WORLD.runId).then(function (r) {
+      if (!r || r.error === 'not_telegram') return;
+      if (r.ok) return;
+      if (r.error === 'not_subscribed') {
+        showAppToast('Подпишись на канал, чтобы результат попал в рейтинг', 3600);
+      } else if (r.error === 'daily_cap') {
+        showAppToast('Попытки на сегодня закончились, результат не попал в рейтинг', 3600);
+      } else if (r.offline || r.queued) {
+        showAppToast('Связь подвела, результат сохранится при следующем запуске', 3600);
+      }
+    }).catch(() => {});
   }
 
   // ============================================================
@@ -3938,7 +3949,7 @@
     if (mode === 'playing' && WORLD.runTime < 3.5) {
       const blink = Math.floor(WORLD.time * 3.5) % 2 === 0;
       if (blink) {
-        drawPixelText(ctx, 'ТАПНИ — ПРЫЖОК', W / 2, H - 36, 8, '#FFF9F2', {
+        drawPixelText(ctx, 'ТАПНИ ДЛЯ ПРЫЖКА', W / 2, H - 36, 8, '#FFF9F2', {
           align: 'center',
           shadow: '#140C1C',
         });
