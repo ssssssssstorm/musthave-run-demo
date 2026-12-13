@@ -546,8 +546,8 @@
       body.innerHTML = r.data.runs.map(function (x) {
         return '<tr class="clickable" data-id="' + esc(x.tgId) + '"><td>' + esc(fmtTime(x.createdAt)) +
           '</td><td>' + esc(x.username ? '@' + x.username : (x.name || x.tgId)) +
-          '</td><td>' + esc(x.score) + '</td><td>' + esc(x.reason) + '</td></tr>';
-      }).join('') || '<tr><td colspan="4">Чисто</td></tr>';
+          '</td><td>' + esc(x.score) + '</td><td>' + esc(x.reason) + '</td><td><button type="button" class="btn small" data-accept="' + esc(x.id) + '">Засчитать</button></td></tr>';
+      }).join('') || '<tr><td colspan="5">Чисто</td></tr>';
     });
   }
 
@@ -682,6 +682,18 @@
     if (id) openPlayer(id);
   });
   $('cheat-body').addEventListener('click', function (e) {
+    const acc = e.target.closest ? e.target.closest('button[data-accept]') : null;
+    if (acc) {
+      e.stopPropagation();
+      if (!confirm('Засчитать этот отклонённый забег в рейтинг?')) return;
+      acc.disabled = true;
+      post('/api/admin/runs/accept', { runId: acc.getAttribute('data-accept') }).then(function (r) {
+        if (!(r.data && r.data.ok)) { alert((r.data && r.data.error) || 'Ошибка'); acc.disabled = false; }
+        loadCheat();
+        loadBoard();
+      });
+      return;
+    }
     const id = e.target.getAttribute('data-id') || (e.target.closest && e.target.closest('[data-id]') && e.target.closest('[data-id]').getAttribute('data-id'));
     if (id) openPlayer(id);
   });

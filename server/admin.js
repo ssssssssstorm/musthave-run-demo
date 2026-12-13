@@ -708,6 +708,58 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
       });
     }
 
+    if (path === '/api/admin/runs/accept' && method === 'POST') {
+      const body = await readJson(req);
+      const actor = await requireAdmin(req, res, body);
+      if (!actor) return;
+      const runId = String((body && body.runId) || '');
+      if (!/^\d{1,18}$/.test(runId)) return send(req, res, 400, { ok: false, error: 'bad_run_id' });
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const rr = await client.query(
+          'SELECT id, season_id, tg_id, score, accepted, reject_reason, created_at FROM runs WHERE id = $1 FOR UPDATE',
+          [runId]
+        );
+        if (!rr.rows.length) {
+          await client.query('ROLLBACK');
+          return send(req, res, 404, { ok: false, error: 'not_found' });
+        }
+        const run = rr.rows[0];
+        if (run.accepted) {
+          await client.query('ROLLBACK');
+          return send(req, res, 409, { ok: false, error: 'already_accepted' });
+        }
+        await client.query('UPDATE runs SET accepted = true, reject_reason = NULL WHERE id = $1', [run.id]);
+        // Same upsert as a normally accepted score in /api/score.
+        const up = await client.query(
+          `INSERT INTO best_scores (season_id, tg_id, best_score, run_id, achieved_at, runs_count)
+           VALUES ($1, $2, $3, $4, now(), 1)
+           ON CONFLICT (season_id, tg_id) DO UPDATE SET
+             runs_count = best_scores.runs_count + 1,
+             best_score = GREATEST(best_scores.best_score, EXCLUDED.best_score),
+             run_id = CASE WHEN EXCLUDED.best_score > best_scores.best_score THEN EXCLUDED.run_id ELSE best_scores.run_id END,
+             achieved_at = CASE WHEN EXCLUDED.best_score > best_scores.best_score THEN now() ELSE best_scores.achieved_at END
+           RETURNING best_score, run_id`,
+          [run.season_id, run.tg_id, run.score, run.id]
+        );
+        await client.query('COMMIT');
+        await meta.audit(actor, 'accept-run', {
+          runId: String(run.id), id: String(run.tg_id), season: run.season_id, score: run.score,
+          prevReason: run.reject_reason, best: up.rows[0] ? up.rows[0].best_score : null,
+        });
+        return send(req, res, 200, {
+          ok: true, runId: String(run.id), id: String(run.tg_id), season: run.season_id, score: run.score,
+          prevReason: run.reject_reason, best: up.rows[0] ? up.rows[0].best_score : null,
+        });
+      } catch (e) {
+        try { await client.query('ROLLBACK'); } catch (_) {}
+        throw e;
+      } finally {
+        client.release();
+      }
+    }
+
     if (path === '/api/admin/winners' && method === 'GET') {
       const actor = await requireAdmin(req, res);
       if (!actor) return;

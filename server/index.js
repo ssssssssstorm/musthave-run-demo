@@ -23,8 +23,8 @@ const VIP_LIVES = metaMod.VIP_LIVES;
 
 // Anti-cheat limits (see README "Online leaderboard")
 const LIMITS = {
-  maxScore: 100000,
-  maxRunSec: 3600,
+  maxScore: 150000,
+  maxRunSec: 10800, // 3 hours (was 1 hour; a legit 63 min run was rejected on 13 Dec)
   scorePerSec: 10,      // combos x5 + fruit rain peak around ~6/s on average over long runs
   scoreSlack: 30,
   fruitsPerSec: 6,
