@@ -23,8 +23,8 @@ const VIP_LIVES = metaMod.VIP_LIVES;
 
 // Anti-cheat limits (see README "Online leaderboard")
 const LIMITS = {
-  maxScore: 150000,
-  maxRunSec: 10800, // 3 hours (was 1 hour; a legit 63 min run was rejected on 13 Dec)
+  maxScore: 10000000, // high sanity cap only; long runs are limited by the rate checks
+  maxRunMs: 2147483647, // no run length limit; absurd sanity bound = INT max (~24.8 days)
   scorePerSec: 10,      // combos x5 + fruit rain peak around ~6/s on average over long runs
   scoreSlack: 30,
   fruitsPerSec: 6,
@@ -102,6 +102,30 @@ CREATE TABLE IF NOT EXISTS client_logs (
   stack TEXT
 );
 CREATE INDEX IF NOT EXISTS client_logs_created ON client_logs (created_at DESC);
+-- Runs reserved when the player presses play. A reserved run is never refused by the daily cap at submit.
+CREATE TABLE IF NOT EXISTS run_starts (
+  tg_id BIGINT NOT NULL,
+  client_run_id TEXT NOT NULL,
+  season_id INT NOT NULL DEFAULT 1,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  submitted_at TIMESTAMPTZ,
+  PRIMARY KEY (tg_id, client_run_id)
+);
+CREATE INDEX IF NOT EXISTS run_starts_user_time ON run_starts (tg_id, started_at DESC);
+-- Every finished run a client could not get stored (daily cap, subscription, bad signature) is kept here for review.
+CREATE TABLE IF NOT EXISTS held_scores (
+  id BIGSERIAL PRIMARY KEY,
+  tg_id BIGINT,
+  client_run_id TEXT,
+  score INT,
+  run_time_ms BIGINT,
+  stats JSONB,
+  error TEXT,
+  status INT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS held_scores_user_run ON held_scores (tg_id, client_run_id);
 `;
 
 // ---------------- Telegram initData ----------------
@@ -235,7 +259,8 @@ function cleanStats(rs) {
   const out = {};
   if (!rs || typeof rs !== 'object') return out;
   const keys = ['runTimeMs', 'fruits', 'golden', 'maxMult', 'bounces', 'birdsPassed', 'magnets', 'shields', 'shieldBreaks', 'rains', 'smokes', 'doubles', 'comboBreaks', 'missed', 'bonusLives'];
-  for (const k of keys) if (Number.isFinite(+rs[k])) out[k] = Math.max(0, Math.min(1e7, Math.floor(+rs[k])));
+  // Durations are stored as sent (sanity bound ~24.8 days, INT max); the old 1e7 cap cut run_time_ms at 10000 s.
+  for (const k of keys) if (Number.isFinite(+rs[k])) out[k] = Math.max(0, Math.min(k === 'runTimeMs' ? LIMITS.maxRunMs : 1e7, Math.floor(+rs[k])));
   if (out.bonusLives !== undefined) out.bonusLives = Math.max(0, Math.min(3, out.bonusLives));
   if (typeof rs.v === 'string') out.v = rs.v.slice(0, 16);
   return out;
@@ -245,7 +270,7 @@ function cleanStats(rs) {
 function plausibility(score, runTimeMs, fruits, golden) {
   const sec = runTimeMs / 1000;
   if (!intIn(score, 0, LIMITS.maxScore)) return 'bad_score';
-  if (!intIn(runTimeMs, 0, LIMITS.maxRunSec * 1000)) return 'bad_run_time';
+  if (!intIn(runTimeMs, 0, LIMITS.maxRunMs)) return 'bad_run_time'; // only invalid or absurd (> ~24.8 days) durations
   if (!intIn(fruits, 0, 1e6) || !intIn(golden, 0, 1e6) || golden > fruits) return 'bad_fruits';
   if (score > LIMITS.scorePerSec * sec + LIMITS.scoreSlack) return 'score_rate';
   if (fruits > LIMITS.fruitsPerSec * sec + LIMITS.fruitSlack) return 'fruit_rate';
@@ -299,6 +324,91 @@ function logScoreAttempt(tgId, status, error, body, ip) {
   } catch (_) {}
 }
 
+
+// Keep a finished run that could not be stored, so it can be reviewed and restored later.
+function holdScore(tgId, status, error, body) {
+  try {
+    const rs = cleanStats((body && body.runStats) || {});
+    const score = intIn(+(body && body.score), 0, 2147483647) ? +body.score : null;
+    const crid = body && typeof body.clientRunId === 'string' ? body.clientRunId.slice(0, 40) : null;
+    if (!crid) return;
+    pool.query(
+      `INSERT INTO held_scores (tg_id, client_run_id, score, run_time_ms, stats, error, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (tg_id, client_run_id) DO UPDATE SET updated_at = now(), error = EXCLUDED.error, status = EXCLUDED.status`,
+      [tgId || null, crid, score, rs.runTimeMs !== undefined ? rs.runTimeMs : null, rs, String(error || '').slice(0, 64), status]
+    ).catch(() => {});
+  } catch (_) {}
+}
+
+// Daily allowance of runs, same formula the daily cap used.
+async function runAllowance(db, tgId, vipNow, cut) {
+  const bonusWin = sessionApi.dailyWindow([tgId], cut.cutoff);
+  const prevBonus = await db.query(
+    `SELECT COALESCE(SUM(GREATEST(0, LEAST(3, COALESCE((stats->>'bonusLives')::int, 0)))), 0)::int AS bonus
+     FROM runs WHERE tg_id = $1 AND accepted = true AND ` + bonusWin.sql,
+    bonusWin.params
+  );
+  const grantBonus = await sessionApi.grantsLast24h(db, tgId, cut.cutoff);
+  const cntWin = sessionApi.dailyWindow([tgId], cut.cutoff);
+  const cnt = await db.query(`SELECT COUNT(*)::int AS n FROM runs WHERE tg_id = $1 AND ` + cntWin.sql, cntWin.params);
+  // Reserved starts that never sent a result still use up a life (abandoned runs), like a played life.
+  const openWin = sessionApi.dailyWindow([tgId], cut.cutoff);
+  const open = await db.query(
+    `SELECT COUNT(*)::int AS n FROM run_starts s WHERE s.tg_id = $1 AND s.submitted_at IS NULL
+       AND ` + openWin.sql.replace(/created_at/g, 's.started_at') +
+    ` AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.tg_id = s.tg_id AND r.client_run_id = s.client_run_id)`,
+    openWin.params
+  );
+  const allowance = (vipNow ? VIP_LIVES : DEFAULT_LIVES) + LIMITS.dailySlack + (prevBonus.rows[0].bonus || 0) + grantBonus;
+  const used = cnt.rows[0].n + open.rows[0].n;
+  return { allowance, used, left: Math.max(0, allowance - used) };
+}
+
+async function handleRunStart(req, res) {
+  const ip = clientIp(req);
+  if (!rateLimit('ip-score:' + ip, 600, 600 / 60)) return send(req, res, 429, { ok: false, error: 'rate_limited' });
+  const body = await readJson(req);
+  const auth = validateInitData(body.initData);
+  if (!auth.ok) return send(req, res, 401, { ok: false, error: auth.error });
+  const u = auth.user;
+  if (!rateLimit('u-start:' + u.id, 20, 20 / 60)) return send(req, res, 429, { ok: false, error: 'rate_limited', retry: true });
+  const clientRunId = typeof body.clientRunId === 'string' && /^[A-Za-z0-9_-]{6,40}$/.test(body.clientRunId) ? body.clientRunId : null;
+  if (!clientRunId) return send(req, res, 400, { ok: false, error: 'bad_run_id' });
+  try { await gate.assertSubscribedOrThrow(u); } catch (e) {
+    if (e.payload) return send(req, res, e.status || 403, e.payload);
+    throw e;
+  }
+  const seasonId = await meta.currentSeason();
+  const prow = await upsertPlayer(pool, u);
+  if (prow && prow.banned) return send(req, res, 403, { ok: false, error: 'banned' });
+  const vipNow = !!(prow && prow.is_vip) || (await meta.isVipUsername(u.username));
+  const cut = await sessionApi.livesCutoff(pool, u.id, vipNow);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [u.id]);
+    const ex = await client.query('SELECT 1 FROM run_starts WHERE tg_id = $1 AND client_run_id = $2', [u.id, clientRunId]);
+    const a = await runAllowance(client, u.id, vipNow, cut);
+    if (ex.rows.length) {
+      await client.query('COMMIT');
+      return send(req, res, 200, { ok: true, allowed: true, duplicate: true, left: a.left, vip: vipNow, maxLives: vipNow ? VIP_LIVES : DEFAULT_LIVES });
+    }
+    if (a.left <= 0) {
+      await client.query('COMMIT');
+      return send(req, res, 200, { ok: true, allowed: false, left: 0, vip: vipNow, maxLives: vipNow ? VIP_LIVES : DEFAULT_LIVES });
+    }
+    await client.query('INSERT INTO run_starts (tg_id, client_run_id, season_id) VALUES ($1, $2, $3)', [u.id, clientRunId, seasonId]);
+    await client.query('COMMIT');
+    return send(req, res, 200, { ok: true, allowed: true, left: a.left - 1, vip: vipNow, maxLives: vipNow ? VIP_LIVES : DEFAULT_LIVES });
+  } catch (e) {
+    try { await client.query('ROLLBACK'); } catch (_) {}
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
 async function handleScore(req, res) {
   const ip = clientIp(req);
   // Russian players all arrive through one proxy, so the IP limit is only a coarse flood guard;
@@ -308,10 +418,11 @@ async function handleScore(req, res) {
   const auth = validateInitData(body.initData);
   if (!auth.ok) {
     logScoreAttempt(null, 401, auth.error, body, ip);
+    holdScore(null, 401, auth.error, body);
     return send(req, res, 401, { ok: false, error: auth.error });
   }
   const u = auth.user;
-  if (!rateLimit('u-score:' + u.id, 12, 12 / 60)) {
+  if (!rateLimit('u-score:' + u.id, 40, 40 / 60)) {
     logScoreAttempt(u.id, 429, 'rate_limited', body, ip);
     return send(req, res, 429, { ok: false, error: 'rate_limited', retry: true });
   }
@@ -319,6 +430,7 @@ async function handleScore(req, res) {
   try { await gate.assertSubscribedOrThrow(u); } catch (e) {
     if (e.payload) {
       logScoreAttempt(u.id, e.status || 403, e.payload.error, body, ip);
+      holdScore(u.id, e.status || 403, e.payload.error, body);
       return send(req, res, e.status || 403, e.payload);
     }
     throw e;
@@ -348,35 +460,32 @@ async function handleScore(req, res) {
         return send(req, res, 200, { ok: true, duplicate: true, accepted: dup.rows[0].accepted, reason: dup.rows[0].reject_reason || undefined, best: rk ? rk.best : 0, rank: rk ? rk.rank : null });
       }
     }
-    const now = Date.now();
-    if (now - (lastSubmit.get(u.id) || 0) < LIMITS.minSubmitGapMs) {
-      await client.query('ROLLBACK');
-      logScoreAttempt(u.id, 429, 'too_fast', body, ip);
-      return send(req, res, 429, { ok: false, error: 'too_fast', retry: true });
-    }
-    lastSubmit.set(u.id, now);
+    // No minimum gap between submits: queued results flushed back-to-back (e.g. after subscribing)
+    // are separate finished runs. Duplicates are caught by client_run_id above; floods by the rate limit.
     const safeScore = intIn(score, 0, 2147483647) ? score : 0;
     const expectedBonus = (safeScore >= 500 ? 1 : 0) + (safeScore >= 1000 ? 1 : 0) + (safeScore >= 1250 ? 1 : 0);
     const claimedBonus = intIn(rs.bonusLives, 0, 3) ? rs.bonusLives : 0;
     // Extra daily runs equal the bonuses actually earned on accepted 24h runs (plus this run, if it is plausible).
     const currentBonus = reason ? 0 : Math.min(claimedBonus, expectedBonus);
     if (!reason) rs.bonusLives = currentBonus;
-    const bonusWin = sessionApi.dailyWindow([u.id], cut.cutoff);
-    const prevBonus = await client.query(
-      `SELECT COALESCE(SUM(GREATEST(0, LEAST(3, COALESCE((stats->>'bonusLives')::int, 0)))), 0)::int AS bonus
-       FROM runs WHERE tg_id = $1 AND accepted = true AND ` + bonusWin.sql,
-      bonusWin.params
-    );
-    const grantBonus = await sessionApi.grantsLast24h(client, u.id, cut.cutoff);
-    const maxRuns = (vipNow ? VIP_LIVES : DEFAULT_LIVES) + LIMITS.dailySlack + (prevBonus.rows[0].bonus || 0) + currentBonus + grantBonus;
-    const cntWin = sessionApi.dailyWindow([u.id], cut.cutoff);
-    const cnt = await client.query(`SELECT COUNT(*)::int AS n FROM runs WHERE tg_id = $1 AND ` + cntWin.sql, cntWin.params);
-    if (cnt.rows[0].n >= maxRuns) {
-      await client.query('ROLLBACK');
-      logScoreAttempt(u.id, 429, 'daily_cap', body, ip);
-      return send(req, res, 429, { ok: false, error: 'daily_cap', maxRuns });
+    // Runs reserved at start are always stored. Old clients without a reservation keep the daily cap,
+    // but a refused result is held on the server instead of being dropped.
+    let reserved = false;
+    if (clientRunId) {
+      const st = await client.query('SELECT 1 FROM run_starts WHERE tg_id = $1 AND client_run_id = $2', [u.id, clientRunId]);
+      reserved = st.rows.length > 0;
     }
-    const safeTime = intIn(runTimeMs, 0, 2147483647) ? runTimeMs : 0;
+    if (!reserved) {
+      const a = await runAllowance(client, u.id, vipNow, cut);
+      const maxRuns = a.allowance + currentBonus;
+      if (a.used >= maxRuns) {
+        await client.query('ROLLBACK');
+        logScoreAttempt(u.id, 429, 'daily_cap', body, ip);
+        holdScore(u.id, 429, 'daily_cap', body);
+        return send(req, res, 200, { ok: true, accepted: false, held: true, reason: 'daily_cap', maxRuns });
+      }
+    }
+    const safeTime = intIn(runTimeMs, 0, LIMITS.maxRunMs) ? runTimeMs : 0;
     const ins = await client.query(
       `INSERT INTO runs (season_id, tg_id, client_run_id, score, run_time_ms, fruits, stats, accepted, reject_reason, ip_hash)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
@@ -399,6 +508,9 @@ async function handleScore(req, res) {
     }
     await client.query('COMMIT');
     const rk = await rankOf(client, u.id, seasonId);
+    if (clientRunId) {
+      await pool.query('UPDATE run_starts SET submitted_at = now() WHERE tg_id = $1 AND client_run_id = $2 AND submitted_at IS NULL', [u.id, clientRunId]).catch(() => {});
+    }
     if (reason) console.log(`[score] rejected user=${u.id} reason=${reason} score=${safeScore} t=${safeTime}`);
     return send(req, res, 200, { ok: true, accepted: !reason, reason: reason || undefined, isNewBest, best: rk ? rk.best : 0, rank: rk ? rk.rank : null });
   } catch (e) {
@@ -523,6 +635,7 @@ async function handleAdminDelete(req, res, id) {
 const meta = metaMod.createMeta(pool);
 const gate = require('./gate').createGate(pool, meta);
 const sessionApi = require('./session').createSession(pool, meta, gate);
+if (sessionApi && typeof sessionApi.setRunAllowance === 'function') sessionApi.setRunAllowance((db, id, vip, cut) => runAllowance(db, id, vip, cut));
 let adminApi = null;
 function getAdminApi() {
   if (!adminApi) {
@@ -600,6 +713,7 @@ const server = http.createServer(async (req, res) => {
       if (r !== 'next') return;
     }
     if (url.pathname === '/api/score' && req.method === 'POST') return await handleScore(req, res);
+    if (url.pathname === '/api/run/start' && req.method === 'POST') return await handleRunStart(req, res);
     if (url.pathname === '/api/leaderboard' && req.method === 'GET') return await handleLeaderboard(req, res, url);
     if (url.pathname === '/api/clientlog' && req.method === 'POST') return await handleClientLog(req, res);
     if (url.pathname === '/api/clientlog' && req.method === 'GET') return await handleClientLogList(req, res, url);

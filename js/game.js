@@ -374,6 +374,16 @@
           : ('+' + n + ' ЖИЗНЬ за друга!'), 3200);
         MH_TG.haptic('success');
       }
+      // The server is the source of truth for lives: never show more runs than the server will accept.
+      if (r.lives && typeof r.lives.left === 'number') {
+        serverMeta.livesSynced = true;
+        saveState.lives = Math.max(0, r.lives.left);
+        if (r.maxLives) saveState.maxLives = r.maxLives;
+        if (saveState.lives > 0) saveState.depletedAt = null;
+        else if (!saveState.depletedAt) saveState.depletedAt = Date.now();
+        MH_STORAGE.save(saveState);
+        refreshStartUI();
+      }
       if (r.gate) {
         serverMeta.gateRequired = !!r.gate.required;
         serverMeta.subscribed = !!r.gate.subscribed || !!r.gate.bypass || !r.gate.required;
@@ -408,8 +418,13 @@
   MH_AUDIO.setMusicEnabled(saveState.music !== false);
 
   const params = new URLSearchParams(window.location.search);
-  let autoJump = params.get('autojump') === '1';
+  const MH_LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
+  let autoJump = MH_LOCAL && params.get('autojump') === '1';
   let autoClear = false;
+  let mhApi = { submitScore: function () { return Promise.resolve({ ok: false, error: 'not_telegram' }); }, startRun: function () { return Promise.resolve({ ok: false, error: 'network' }); } };
+  try {
+    window.dispatchEvent(new CustomEvent('mh:link', { detail: function (api) { if (api) mhApi = api; } }));
+  } catch (_) {}
 
   // ============================================================
   // CRISP BINARY PIXEL TEXT RENDERER
@@ -1356,6 +1371,44 @@
     }
   }
 
+
+  // Ask the server to reserve a life before the run starts, so a finished run is never refused by the daily cap.
+  let runStartPending = false;
+  async function requestRunStart() {
+    if (runStartPending) return;
+    if (!MH_TG.isTelegram || !MH_TG.isTelegram()) { showScreen('intro'); return; }
+    runStartPending = true;
+    const runId = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    let res = null;
+    try { res = await mhApi.startRun(runId); } catch (_) { res = null; }
+    runStartPending = false;
+    if (res && res.ok && res.allowed) {
+      pendingRunId = runId;
+      if (typeof res.left === 'number') {
+        // lives left after this run starts, plus the life this run will use
+        saveState.lives = Math.max(1, res.left + 1);
+        MH_STORAGE.save(saveState);
+      }
+      showScreen('intro');
+      return;
+    }
+    if (res && res.ok && res.allowed === false) {
+      saveState.lives = 0;
+      if (!saveState.depletedAt) saveState.depletedAt = Date.now();
+      MH_STORAGE.save(saveState);
+      showScreen('menu');
+      refreshStartUI();
+      showAppToast('Попытки на сегодня закончились');
+      return;
+    }
+    if (res && res.error === 'not_subscribed') {
+      showScreen('sub');
+      return;
+    }
+    showAppToast('Нет связи с сервером, попробуй ещё раз');
+  }
+
+  let pendingRunId = null;
   function resetRunWorld() {
     WORLD.bonusAwarded = [false, false, false];
     WORLD.rankIndex = 0;
@@ -1422,7 +1475,8 @@
     WORLD.tutorialBirdDone = false;
     WORLD.corgi.wasDucking = false;
     WORLD.stats = newStats();
-    WORLD.runId = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    WORLD.runId = pendingRunId || ('r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+    pendingRunId = null;
     if (window.MH_AUDIO && typeof MH_AUDIO.setTrack === 'function') {
       try { MH_AUDIO.setTrack(0, 0.25); } catch (e) {}
     }
@@ -2669,12 +2723,12 @@
       refreshStartUI();
       return;
     }
-    const forceGate = new URLSearchParams(window.location.search).get('gate') === '1';
+    const forceGate = MH_LOCAL && new URLSearchParams(window.location.search).get('gate') === '1';
     const needGate = forceGate || (serverMeta.gateRequired && !serverMeta.subscribed && !saveState.subscribed);
     if (needGate) {
       showScreen('sub');
     } else {
-      showScreen('intro');
+      requestRunStart();
     }
   });
 
@@ -2708,7 +2762,7 @@
         MH_TG.haptic('success');
         setTimeout(() => {
           btnCheckSub.disabled = false;
-          showScreen('intro');
+          requestRunStart();
         }, 420);
         syncServerSession();
       } else {
@@ -2732,7 +2786,7 @@
       populateGameOver();
       return;
     }
-    showScreen('intro');
+    requestRunStart();
   });
 
   btnGoRating.addEventListener('click', () => {
@@ -3443,7 +3497,7 @@
     MH_STORAGE.spendLife(saveState);
     updateHUDPills(false);
     const st = WORLD.stats || {};
-    MH_TG.submitScore(WORLD.score, {
+    mhApi.submitScore(WORLD.score, {
       v: 'r3',
       runTimeMs: Math.round(WORLD.runTime * 1000),
       fruits: st.fruits || 0,
@@ -3462,6 +3516,10 @@
       doubles: doubleJumpCount,
     }, WORLD.runId).then(function (r) {
       if (!r || r.error === 'not_telegram') return;
+      if (r.ok && r.held) {
+        showAppToast('Попытки на сегодня закончились, результат сохранён на проверку', 3600);
+        return;
+      }
       if (r.ok) return;
       if (r.error === 'not_subscribed') {
         showAppToast('Подпишись на канал, чтобы результат попал в рейтинг', 3600);
@@ -4527,7 +4585,7 @@
     requestAnimationFrame(loop);
   }
 
-  window.__MH_DEBUG = {
+  if (MH_LOCAL) window.__MH_DEBUG = {
     getState: () => ({ mode, score: WORLD.score, lives: saveState.lives, runTime: WORLD.runTime, W, H, GROUND_Y, invited: serverMeta.invited, gateRequired: serverMeta.gateRequired, subscribed: !!(serverMeta.subscribed || saveState.subscribed) }),
     showScreen,
     showAppToast,

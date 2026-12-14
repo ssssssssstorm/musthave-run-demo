@@ -16,6 +16,7 @@ function parseRef(raw) {
   return n;
 }
 
+let allowanceFn = null;
 function createSession(pool, meta, gate) {
   async function upsertPlayer(client, u, vip) {
     const isVip = vip == null ? await meta.isVipUsername(u.username) : !!vip;
@@ -262,6 +263,13 @@ function createSession(pool, meta, gate) {
       await client.query('BEGIN');
       const ref = await maybeQualifyReferral(client, u, row, inviterId, subOk, invCut);
       const claimed = await claimGrants(client, u.id, cut.cutoff);
+      let runsLeft = null;
+      try {
+        if (allowanceFn) {
+          const a = await allowanceFn(client, u.id, vip, cut);
+          runsLeft = a.left;
+        }
+      } catch (_) { runsLeft = null; }
       const stats = await referralStats(client, u.id);
       const aw = await client.query('SELECT 1 FROM referrals WHERE invitee_tg_id = $1 AND qualified = false', [u.id]);
       await client.query('COMMIT');
@@ -285,6 +293,7 @@ function createSession(pool, meta, gate) {
         lives: {
           pending: claimed.pending,
           kinds: claimed.kinds,
+          left: runsLeft,
         },
         referral: {
           invited: stats.invited,
@@ -351,6 +360,7 @@ function createSession(pool, meta, gate) {
     handleSubCheck,
     grantsLast24h,
     livesCutoff,
+    setRunAllowance: (fn) => { allowanceFn = fn; },
     dailyWindow,
     parseRef,
   };

@@ -328,13 +328,13 @@
   /* Do not load telegram-web-app.js synchronously: if telegram.org hangs, the page stays blank.
      Give it 1.5s, then start the game either way. */
   (function () {
-    var VERSION = '19';
+    var VERSION = '20';
     var files = [
-      'js/sprites.js?v=' + VERSION,
-      'js/audio.js?v=' + VERSION,
-      'js/telegram.js?v=' + VERSION,
-      'js/storage.js?v=' + VERSION,
-      'js/game.js?v=' + VERSION
+      'js/sprites.min.js?v=' + VERSION,
+      'js/audio.min.js?v=' + VERSION,
+      'js/telegram.min.js?v=' + VERSION,
+      'js/storage.min.js?v=' + VERSION,
+      'js/game.min.js?v=' + VERSION
     ];
     var started = false;
     function loadGame() {

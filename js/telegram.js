@@ -1,4 +1,6 @@
 // Telegram WebApp SDK wrapper + fullscreen / safe-area handling + backend stubs
+// Private link between telegram.js and game.js (score submit / run start are not on window.MH_TG).
+let mhLink = null;
 window.MH_TG = (function () {
   // The SDK is loaded async and may arrive after this file (slow telegram.org): resolve it lazily.
   let tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
@@ -55,7 +57,7 @@ window.MH_TG = (function () {
     return false;
   }
   function resolveApiBases() {
-    if (apiParam && /^https?:\/\//.test(apiParam)) return [apiParam.replace(/\/+$/, '')];
+    if (apiParam && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname) && /^https?:\/\//.test(apiParam)) return [apiParam.replace(/\/+$/, '')];
     try {
       if (isKnownOrigin(window.location.origin)) {
         const bases = [];
@@ -133,11 +135,26 @@ window.MH_TG = (function () {
     } catch (_) {}
   }
 
+  // Reserve a life on the server before a run starts. Resolves { ok, allowed } or { ok:false } on network failure.
+  async function startRun(clientRunId) {
+    if (!getInitData()) return { ok: false, error: 'not_telegram', demo: true };
+    try {
+      return await postInit('/api/run/start', { clientRunId: clientRunId }, 12000);
+    } catch (_) {
+      return { ok: false, error: 'network' };
+    }
+  }
+
   let inited = false;
   function init() {
     if (!inited) {
       warmUp();
       setTimeout(() => { flushPending().catch(() => {}); }, 2500);
+      try {
+        window.addEventListener('online', function () { flushPending().catch(() => {}); });
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) flushPending().catch(() => {}); });
+        setInterval(function () { if (!document.hidden) flushPending().catch(() => {}); }, 60000);
+      } catch (_) {}
     }
     if (!refreshTg()) {
       // SDK not here yet: finish the setup as soon as it loads.
@@ -259,12 +276,12 @@ window.MH_TG = (function () {
   function readPending() {
     try {
       const list = JSON.parse(localStorage.getItem(PENDING_KEY) || '[]') || [];
-      const cut = Date.now() - 3 * 24 * 3600 * 1000;
+      const cut = Date.now() - 30 * 24 * 3600 * 1000;
       return list.filter(function (it) { return it && it.clientRunId && (!it.t || it.t > cut); });
     } catch (_) { return []; }
   }
   function writePending(list) {
-    try { localStorage.setItem(PENDING_KEY, JSON.stringify(list.slice(-20))); } catch (_) {}
+    try { localStorage.setItem(PENDING_KEY, JSON.stringify(list.slice(-100))); } catch (_) {}
   }
   function addPending(item) {
     const list = readPending().filter(function (it) { return it.clientRunId !== item.clientRunId; });
@@ -293,6 +310,7 @@ window.MH_TG = (function () {
     if (r.status === 200) return true;
     if (r.status === 400 || r.status === 413) return true;
     if (r.status === 403 && r.data && r.data.error === 'banned') return true;
+    // Old responses: a daily cap refusal is final for this client, the server keeps the run in held_scores.
     if (r.status === 429 && r.data && r.data.error === 'daily_cap') return true;
     return false;
   }
@@ -326,7 +344,7 @@ window.MH_TG = (function () {
     // Keep it in the queue until the server confirms, so closing the app mid-send loses nothing.
     addPending(item);
     lastSubmit = (async () => {
-      const waits = [0, 2000, 5000, 10000];
+      const waits = [0, 2000, 5000, 10000, 20000, 40000];
       let last = null;
       for (let i = 0; i < waits.length; i++) {
         if (waits[i]) await new Promise(function (res) { setTimeout(res, waits[i]); });
@@ -488,6 +506,14 @@ window.MH_TG = (function () {
     }
   }
 
+  try {
+    window.addEventListener('mh:link', function (ev) {
+      const d = ev && ev.detail;
+      if (mhLink || !d || typeof d !== 'function') return;
+      mhLink = true;
+      d({ submitScore: submitScore, startRun: startRun });
+    });
+  } catch (_) {}
   return {
     CONFIG,
     init,
@@ -503,14 +529,13 @@ window.MH_TG = (function () {
     shareReferral,
     openSession,
     checkSubscription,
-    submitScore,
     fetchLeaderboard,
     flushPending,
     warmUp,
     isTelegram,
-    getInitData,
-    isDesktop,
+        isDesktop,
     platform,
     pendingCount: function () { return readPending().length; },
   };
 })();
+

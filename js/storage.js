@@ -47,7 +47,7 @@ window.MH_STORAGE = (function () {
 
   function resolveUsername() {
     const params = new URLSearchParams(window.location.search);
-    if (params.has('tguser')) {
+    if (/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname) && params.has('tguser')) {
       return normalizeUsername(params.get('tguser'));
     }
     try {
@@ -148,7 +148,8 @@ window.MH_STORAGE = (function () {
 
   function load() {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('reset') === '1') {
+    const dbg = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
+    if (dbg && params.get('reset') === '1') {
       try { readSave(); getStore().removeItem(activeKey); getStore().removeItem(STORAGE_KEY); } catch (e) {}
     }
 
@@ -180,14 +181,14 @@ window.MH_STORAGE = (function () {
     if (maxLives > (state.maxLives || DEFAULT_MAX_LIVES)) applyVipUpgrade(state, maxLives);
 
     // Debug overrides for quick QA
-    if (params.has('lives')) {
+    if (dbg && params.has('lives')) {
       const l = parseInt(params.get('lives'), 10);
       if (!Number.isNaN(l)) {
         state.lives = Math.max(0, Math.min(maxLives, l));
         state.depletedAt = state.lives === 0 ? (state.depletedAt || Date.now()) : null;
       }
     }
-    if (params.get('sub') === '1') {
+    if (dbg && params.get('sub') === '1') {
       state.subscribed = true;
     }
 
