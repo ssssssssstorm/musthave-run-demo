@@ -553,9 +553,15 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
       if (action === 'reset-lives') {
         const p = await pool.query('SELECT tg_id FROM players WHERE tg_id = $1', [id]);
         if (!p.rows.length) return send(req, res, 404, { ok: false, error: 'not_found' });
+        // Optional `at`: count only runs after that moment (not in the future, at most 72 h back).
+        let atIso = null;
+        if (body.at) {
+          const t = Date.parse(body.at);
+          if (Number.isFinite(t) && t <= Date.now() && t >= Date.now() - 72 * 3600 * 1000) atIso = new Date(t).toISOString();
+        }
         const r = await pool.query(
-          'UPDATE players SET lives_reset_at = now(), updated_at = now() WHERE tg_id = $1 RETURNING lives_reset_at',
-          [id]
+          'UPDATE players SET lives_reset_at = COALESCE($2::timestamptz, now()), updated_at = now() WHERE tg_id = $1 RETURNING lives_reset_at',
+          [id, atIso]
         );
         const at = r.rows[0] && r.rows[0].lives_reset_at;
         await meta.audit(actor, 'reset-lives', { id, livesResetAt: at });
@@ -564,7 +570,8 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
       if (action === 'vip') {
         const vip = !!body.vip;
         const uname = body.username ? normUser(body.username) : null;
-        await pool.query('UPDATE players SET is_vip = $2, updated_at = now() WHERE tg_id = $1', [id, vip]);
+        // Removing VIP: runs made as VIP must not count against the normal daily limit.
+        await pool.query('UPDATE players SET lives_reset_at = CASE WHEN is_vip AND NOT $2::boolean THEN now() ELSE lives_reset_at END, is_vip = $2::boolean, updated_at = now() WHERE tg_id = $1', [id, vip]);
         if (uname) {
           if (vip) await pool.query('INSERT INTO vip_usernames (username) VALUES ($1) ON CONFLICT DO NOTHING', [uname]);
           else await pool.query('DELETE FROM vip_usernames WHERE username = $1', [uname]);
@@ -872,7 +879,7 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
           const d = await client.query('DELETE FROM vip_usernames WHERE username <> ALL($1::text[]) RETURNING username', [prot]);
           removedNames = d.rows.map((x) => x.username);
           const r = await client.query(
-            `UPDATE players SET is_vip = false WHERE is_vip
+            `UPDATE players SET is_vip = false, lives_reset_at = now() WHERE is_vip
              AND lower(regexp_replace(coalesce(username,''), '^@', '')) <> ALL($1::text[])`, [prot]);
           changed = r.rowCount;
           await client.query('COMMIT');

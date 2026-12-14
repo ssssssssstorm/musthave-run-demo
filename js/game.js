@@ -374,13 +374,20 @@
           : ('+' + n + ' ЖИЗНЬ за друга!'), 3200);
         MH_TG.haptic('success');
       }
-      // The server is the source of truth for lives: never show more runs than the server will accept.
+      // The server counts the lives. When it says the lives are gone, the countdown runs to the moment the next
+      // life really comes back (freeAt); if the server cannot tell when, we do not lock the player out.
       if (r.lives && typeof r.lives.left === 'number') {
         serverMeta.livesSynced = true;
-        saveState.lives = Math.max(0, r.lives.left);
+        const left = Math.max(0, r.lives.left);
+        const freeMs = r.lives.freeAt ? Date.parse(r.lives.freeAt) : NaN;
         if (r.maxLives) saveState.maxLives = r.maxLives;
-        if (saveState.lives > 0) saveState.depletedAt = null;
-        else if (!saveState.depletedAt) saveState.depletedAt = Date.now();
+        if (left > 0) {
+          saveState.lives = left;
+          saveState.depletedAt = null;
+        } else if (Number.isFinite(freeMs) && freeMs > Date.now()) {
+          saveState.lives = 0;
+          saveState.depletedAt = freeMs - 24 * 3600 * 1000;
+        }
         MH_STORAGE.save(saveState);
         refreshStartUI();
       }
@@ -1382,30 +1389,31 @@
     let res = null;
     try { res = await mhApi.startRun(runId); } catch (_) { res = null; }
     runStartPending = false;
-    if (res && res.ok && res.allowed) {
-      pendingRunId = runId;
-      if (typeof res.left === 'number') {
-        // lives left after this run starts, plus the life this run will use
-        saveState.lives = Math.max(1, res.left + 1);
-        MH_STORAGE.save(saveState);
-      }
-      showScreen('intro');
-      return;
-    }
     if (res && res.ok && res.allowed === false) {
-      saveState.lives = 0;
-      if (!saveState.depletedAt) saveState.depletedAt = Date.now();
-      MH_STORAGE.save(saveState);
-      showScreen('menu');
-      refreshStartUI();
-      showAppToast('Попытки на сегодня закончились');
-      return;
+      const freeMs = res.freeAt ? Date.parse(res.freeAt) : NaN;
+      if (Number.isFinite(freeMs) && freeMs > Date.now()) {
+        saveState.lives = 0;
+        saveState.depletedAt = freeMs - 24 * 3600 * 1000;
+        MH_STORAGE.save(saveState);
+        showScreen('menu');
+        refreshStartUI();
+        showAppToast('Попытки на сегодня закончились');
+        return;
+      }
+      // The server refused but cannot say when lives return: let the player play, the result is kept anyway.
     }
     if (res && res.error === 'not_subscribed') {
       showScreen('sub');
       return;
     }
-    showAppToast('Нет связи с сервером, попробуй ещё раз');
+    if (res && res.ok && res.allowed && typeof res.livesLeft === 'number') {
+      saveState.lives = Math.max(1, res.livesLeft);
+      MH_STORAGE.save(saveState);
+    }
+    // Allowed, or no clear answer (network, timeout, 429, 500): never block a player because of the check.
+    // The reservation is only an accounting aid; the finished run is stored on submit either way.
+    pendingRunId = runId;
+    showScreen('intro');
   }
 
   let pendingRunId = null;

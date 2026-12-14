@@ -258,18 +258,22 @@ function createSession(pool, meta, gate) {
     const refLink = await tgBot.referralLink(u.id);
     const botName = await tgBot.getBotUsername();
 
+    // Lives left, computed before a transaction connection is taken: a failure here must never break the session.
+    let runsLeft = null;
+    let freeAt = null;
+    try {
+      if (allowanceFn) {
+        const a = await allowanceFn(pool, u.id, vip, cut);
+        runsLeft = a.shown;
+        freeAt = a.freeAt || null;
+      }
+    } catch (_) { runsLeft = null; freeAt = null; }
+
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
       const ref = await maybeQualifyReferral(client, u, row, inviterId, subOk, invCut);
       const claimed = await claimGrants(client, u.id, cut.cutoff);
-      let runsLeft = null;
-      try {
-        if (allowanceFn) {
-          const a = await allowanceFn(client, u.id, vip, cut);
-          runsLeft = a.left;
-        }
-      } catch (_) { runsLeft = null; }
       const stats = await referralStats(client, u.id);
       const aw = await client.query('SELECT 1 FROM referrals WHERE invitee_tg_id = $1 AND qualified = false', [u.id]);
       await client.query('COMMIT');
@@ -294,6 +298,7 @@ function createSession(pool, meta, gate) {
           pending: claimed.pending,
           kinds: claimed.kinds,
           left: runsLeft,
+          freeAt: freeAt,
         },
         referral: {
           invited: stats.invited,

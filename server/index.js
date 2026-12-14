@@ -342,6 +342,8 @@ function holdScore(tgId, status, error, body) {
 }
 
 // Daily allowance of runs, same formula the daily cap used.
+// left  = runs the server still accepts (includes the drift slack)
+// shown = lives the player sees (no slack), freeAt = when the next life comes back (rolling 24 h window)
 async function runAllowance(db, tgId, vipNow, cut) {
   const bonusWin = sessionApi.dailyWindow([tgId], cut.cutoff);
   const prevBonus = await db.query(
@@ -351,18 +353,28 @@ async function runAllowance(db, tgId, vipNow, cut) {
   );
   const grantBonus = await sessionApi.grantsLast24h(db, tgId, cut.cutoff);
   const cntWin = sessionApi.dailyWindow([tgId], cut.cutoff);
-  const cnt = await db.query(`SELECT COUNT(*)::int AS n FROM runs WHERE tg_id = $1 AND ` + cntWin.sql, cntWin.params);
-  // Reserved starts that never sent a result still use up a life (abandoned runs), like a played life.
+  const cnt = await db.query(`SELECT created_at AS ts FROM runs WHERE tg_id = $1 AND ` + cntWin.sql + ' ORDER BY created_at', cntWin.params);
+  // A reserved start whose result never arrived (app closed, crash) holds a life only for a short while,
+  // so an abandoned start can never lock a player out for a day.
   const openWin = sessionApi.dailyWindow([tgId], cut.cutoff);
   const open = await db.query(
-    `SELECT COUNT(*)::int AS n FROM run_starts s WHERE s.tg_id = $1 AND s.submitted_at IS NULL
+    `SELECT s.started_at AS ts FROM run_starts s WHERE s.tg_id = $1 AND s.submitted_at IS NULL
+       AND s.started_at > now() - interval '10 minutes'
        AND ` + openWin.sql.replace(/created_at/g, 's.started_at') +
     ` AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.tg_id = s.tg_id AND r.client_run_id = s.client_run_id)`,
     openWin.params
   );
-  const allowance = (vipNow ? VIP_LIVES : DEFAULT_LIVES) + LIMITS.dailySlack + (prevBonus.rows[0].bonus || 0) + grantBonus;
-  const used = cnt.rows[0].n + open.rows[0].n;
-  return { allowance, used, left: Math.max(0, allowance - used) };
+  const base = (vipNow ? VIP_LIVES : DEFAULT_LIVES) + (prevBonus.rows[0].bonus || 0) + grantBonus;
+  const allowance = base + LIMITS.dailySlack;
+  const times = cnt.rows.map((x) => new Date(x.ts).getTime()).concat(open.rows.map((x) => new Date(x.ts).getTime())).sort((x, y) => x - y);
+  const used = times.length;
+  const shown = Math.max(0, base - used);
+  let freeAt = null;
+  if (shown === 0) {
+    const excess = used - base + 1;
+    if (excess >= 1 && excess <= times.length) freeAt = new Date(times[excess - 1] + 24 * 3600 * 1000).toISOString();
+  }
+  return { allowance, used, left: Math.max(0, allowance - used), shown, freeAt };
 }
 
 async function handleRunStart(req, res) {
@@ -377,35 +389,45 @@ async function handleRunStart(req, res) {
   if (!clientRunId) return send(req, res, 400, { ok: false, error: 'bad_run_id' });
   try { await gate.assertSubscribedOrThrow(u); } catch (e) {
     if (e.payload) return send(req, res, e.status || 403, e.payload);
-    throw e;
+    // Telegram or the database is having a bad moment: never lock the player out because of it.
+    console.log('[start] failopen gate ' + (e && e.message));
+    return send(req, res, 200, { ok: true, allowed: true, failopen: true });
   }
-  const seasonId = await meta.currentSeason();
-  const prow = await upsertPlayer(pool, u);
-  if (prow && prow.banned) return send(req, res, 403, { ok: false, error: 'banned' });
-  const vipNow = !!(prow && prow.is_vip) || (await meta.isVipUsername(u.username));
-  const cut = await sessionApi.livesCutoff(pool, u.id, vipNow);
-  const client = await pool.connect();
   try {
-    await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [u.id]);
-    const ex = await client.query('SELECT 1 FROM run_starts WHERE tg_id = $1 AND client_run_id = $2', [u.id, clientRunId]);
-    const a = await runAllowance(client, u.id, vipNow, cut);
-    if (ex.rows.length) {
+    const seasonId = await meta.currentSeason();
+    const prow = await upsertPlayer(pool, u);
+    if (prow && prow.banned) return send(req, res, 403, { ok: false, error: 'banned' });
+    const vipNow = !!(prow && prow.is_vip) || (await meta.isVipUsername(u.username));
+    const cut = await sessionApi.livesCutoff(pool, u.id, vipNow);
+    const maxLives = vipNow ? VIP_LIVES : DEFAULT_LIVES;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [u.id]);
+      const ex = await client.query('SELECT 1 FROM run_starts WHERE tg_id = $1 AND client_run_id = $2', [u.id, clientRunId]);
+      const a = await runAllowance(client, u.id, vipNow, cut);
+      if (ex.rows.length) {
+        await client.query('COMMIT');
+        return send(req, res, 200, { ok: true, allowed: true, duplicate: true, left: a.left, vip: vipNow, maxLives: maxLives });
+      }
+      if (a.left <= 0) {
+        await client.query('COMMIT');
+        return send(req, res, 200, { ok: true, allowed: false, left: 0, freeAt: a.freeAt, vip: vipNow, maxLives: maxLives });
+      }
+      await client.query('INSERT INTO run_starts (tg_id, client_run_id, season_id) VALUES ($1, $2, $3)', [u.id, clientRunId, seasonId]);
       await client.query('COMMIT');
-      return send(req, res, 200, { ok: true, allowed: true, duplicate: true, left: a.left, vip: vipNow, maxLives: vipNow ? VIP_LIVES : DEFAULT_LIVES });
+      // livesLeft = lives shown to the player, counting the one this run uses
+      return send(req, res, 200, { ok: true, allowed: true, left: a.left - 1, livesLeft: Math.max(1, a.shown), vip: vipNow, maxLives: maxLives });
+    } catch (e) {
+      try { await client.query('ROLLBACK'); } catch (_) {}
+      throw e;
+    } finally {
+      client.release();
     }
-    if (a.left <= 0) {
-      await client.query('COMMIT');
-      return send(req, res, 200, { ok: true, allowed: false, left: 0, vip: vipNow, maxLives: vipNow ? VIP_LIVES : DEFAULT_LIVES });
-    }
-    await client.query('INSERT INTO run_starts (tg_id, client_run_id, season_id) VALUES ($1, $2, $3)', [u.id, clientRunId, seasonId]);
-    await client.query('COMMIT');
-    return send(req, res, 200, { ok: true, allowed: true, left: a.left - 1, vip: vipNow, maxLives: vipNow ? VIP_LIVES : DEFAULT_LIVES });
   } catch (e) {
-    try { await client.query('ROLLBACK'); } catch (_) {}
-    throw e;
-  } finally {
-    client.release();
+    // Any server-side trouble must let the player play; the result is still accepted at submit.
+    console.log('[start] failopen ' + (e && e.message));
+    return send(req, res, 200, { ok: true, allowed: true, failopen: true });
   }
 }
 
@@ -471,19 +493,28 @@ async function handleScore(req, res) {
     // Runs reserved at start are always stored. Old clients without a reservation keep the daily cap,
     // but a refused result is held on the server instead of being dropped.
     let reserved = false;
-    if (clientRunId) {
-      const st = await client.query('SELECT 1 FROM run_starts WHERE tg_id = $1 AND client_run_id = $2', [u.id, clientRunId]);
-      reserved = st.rows.length > 0;
-    }
-    if (!reserved) {
-      const a = await runAllowance(client, u.id, vipNow, cut);
-      const maxRuns = a.allowance + currentBonus;
-      if (a.used >= maxRuns) {
-        await client.query('ROLLBACK');
-        logScoreAttempt(u.id, 429, 'daily_cap', body, ip);
-        holdScore(u.id, 429, 'daily_cap', body);
-        return send(req, res, 200, { ok: true, accepted: false, held: true, reason: 'daily_cap', maxRuns });
+    // The reservation/cap bookkeeping must never stop a finished run from being stored:
+    // if it fails for any reason (inside a savepoint so the transaction survives), the run is accepted.
+    try {
+      await client.query('SAVEPOINT cap_check');
+      if (clientRunId) {
+        const st = await client.query('SELECT 1 FROM run_starts WHERE tg_id = $1 AND client_run_id = $2', [u.id, clientRunId]);
+        reserved = st.rows.length > 0;
       }
+      if (!reserved) {
+        const a = await runAllowance(client, u.id, vipNow, cut);
+        const maxRuns = a.allowance + currentBonus;
+        if (a.used >= maxRuns) {
+          await client.query('ROLLBACK');
+          logScoreAttempt(u.id, 429, 'daily_cap', body, ip);
+          holdScore(u.id, 429, 'daily_cap', body);
+          return send(req, res, 200, { ok: true, accepted: false, held: true, reason: 'daily_cap', maxRuns });
+        }
+      }
+      await client.query('RELEASE SAVEPOINT cap_check');
+    } catch (capErr) {
+      console.log('[score] failopen cap check ' + (capErr && capErr.message));
+      try { await client.query('ROLLBACK TO SAVEPOINT cap_check'); } catch (_) {}
     }
     const safeTime = intIn(runTimeMs, 0, LIMITS.maxRunMs) ? runTimeMs : 0;
     const ins = await client.query(

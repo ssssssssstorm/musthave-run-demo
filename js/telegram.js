@@ -139,7 +139,7 @@ window.MH_TG = (function () {
   async function startRun(clientRunId) {
     if (!getInitData()) return { ok: false, error: 'not_telegram', demo: true };
     try {
-      return await postInit('/api/run/start', { clientRunId: clientRunId }, 12000);
+      return await postInit('/api/run/start', { clientRunId: clientRunId }, 6000);
     } catch (_) {
       return { ok: false, error: 'network' };
     }
