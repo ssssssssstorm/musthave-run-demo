@@ -343,7 +343,7 @@ function holdScore(tgId, status, error, body) {
 
 // Daily allowance of runs, same formula the daily cap used.
 // left  = runs the server still accepts (includes the drift slack)
-// shown = lives the player sees (no slack), freeAt = when the next life comes back (rolling 24 h window)
+// shown = lives the player sees (no slack), freeAt = next 00:00 MSK when lives are gone
 async function runAllowance(db, tgId, vipNow, cut) {
   const bonusWin = sessionApi.dailyWindow([tgId], cut.cutoff);
   const prevBonus = await db.query(
@@ -369,11 +369,8 @@ async function runAllowance(db, tgId, vipNow, cut) {
   const times = cnt.rows.map((x) => new Date(x.ts).getTime()).concat(open.rows.map((x) => new Date(x.ts).getTime())).sort((x, y) => x - y);
   const used = times.length;
   const shown = Math.max(0, base - used);
-  let freeAt = null;
-  if (shown === 0) {
-    const excess = used - base + 1;
-    if (excess >= 1 && excess <= times.length) freeAt = new Date(times[excess - 1] + 24 * 3600 * 1000).toISOString();
-  }
+  // Lives come back at the next 00:00 Moscow time.
+  const freeAt = shown === 0 ? new Date(metaMod.mskDayStart().getTime() + 24 * 3600 * 1000).toISOString() : null;
   return { allowance, used, left: Math.max(0, allowance - used), shown, freeAt };
 }
 

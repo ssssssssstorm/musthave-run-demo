@@ -167,13 +167,11 @@ window.MH_STORAGE = (function () {
     if (typeof state.sound !== 'boolean') state.sound = true;
     if (typeof state.music !== 'boolean') state.music = true;
 
-    // 24h reset (uses the player's current daily cap, including VIP 100)
-    if (state.lives <= 0 && state.depletedAt) {
-      if (Date.now() - state.depletedAt >= RESET_MS) {
-        state.lives = maxLives;
-        state.depletedAt = null;
-        state.maxLives = maxLives;
-      }
+    // Lives refill at 00:00 Moscow time: a lock from an earlier Moscow day is stale and is cleared.
+    if (state.lives <= 0 && (!state.depletedAt || state.depletedAt < mskDayStartMs())) {
+      state.lives = maxLives;
+      state.depletedAt = null;
+      state.maxLives = maxLives;
     }
 
     // If a VIP already burned some/all of their previous 5-life cap today, top up immediately
@@ -246,10 +244,16 @@ window.MH_STORAGE = (function () {
     return false;
   }
 
+  // Start of the current Moscow day (UTC+3, no DST), as epoch ms.
+  function mskDayStartMs(now) {
+    const t = (now || Date.now()) + 3 * 3600 * 1000;
+    return Math.floor(t / 86400000) * 86400000 - 3 * 3600 * 1000;
+  }
+
+  // Milliseconds until the next 00:00 Moscow time, when lives refill.
   function getRemainingResetMs(state) {
     if (state.lives > 0) return 0;
-    const at = state.depletedAt || Date.now();
-    return Math.max(0, RESET_MS - (Date.now() - at));
+    return Math.max(0, mskDayStartMs() + 86400000 - Date.now());
   }
 
   function getLeaderboard(state, user) {

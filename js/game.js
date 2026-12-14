@@ -386,7 +386,7 @@
           saveState.depletedAt = null;
         } else if (Number.isFinite(freeMs) && freeMs > Date.now()) {
           saveState.lives = 0;
-          saveState.depletedAt = freeMs - 24 * 3600 * 1000;
+          saveState.depletedAt = Date.now();
         }
         MH_STORAGE.save(saveState);
         refreshStartUI();
@@ -1393,7 +1393,7 @@
       const freeMs = res.freeAt ? Date.parse(res.freeAt) : NaN;
       if (Number.isFinite(freeMs) && freeMs > Date.now()) {
         saveState.lives = 0;
-        saveState.depletedAt = freeMs - 24 * 3600 * 1000;
+        saveState.depletedAt = Date.now();
         MH_STORAGE.save(saveState);
         showScreen('menu');
         refreshStartUI();

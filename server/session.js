@@ -36,7 +36,7 @@ function createSession(pool, meta, gate) {
     return r.rows[0];
   }
 
-  // VIP lives refill every day at 00:00 Moscow time: the day start acts as a lives reset for them.
+  // Lives refill every day at 00:00 Moscow time for everyone.
   async function livesCutoff(client, tgId, isVip) {
     const epoch = parseInt(await meta.getSetting('reset_epoch', '0'), 10) || 0;
     const resetAt = await meta.getSetting('reset_at', '');
@@ -56,7 +56,8 @@ function createSession(pool, meta, gate) {
       const d = new Date(playerAt).getTime();
       if (Number.isFinite(d) && d > ts) ts = d;
     }
-    if (isVip) {
+    // Everyone's lives refill at 00:00 Moscow time: the day start is always a cutoff.
+    {
       const d = mskDayStart().getTime();
       if (d > ts) ts = d;
     }
@@ -68,13 +69,12 @@ function createSession(pool, meta, gate) {
   }
 
   function dailyWindow(params, cutoff) {
-    if (cutoff) {
-      return {
-        sql: "created_at > now() - interval '24 hours' AND created_at > $" + (params.length + 1) + '::timestamptz',
-        params: params.concat([cutoff.toISOString()]),
-      };
-    }
-    return { sql: "created_at > now() - interval '24 hours'", params: params };
+    // Daily window = since the cutoff (never earlier than the last 00:00 MSK, see livesCutoff).
+    const from = cutoff || mskDayStart();
+    return {
+      sql: 'created_at > $' + (params.length + 1) + '::timestamptz',
+      params: params.concat([new Date(from).toISOString()]),
+    };
   }
 
   async function recordBotStart(msg, payload) {
