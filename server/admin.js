@@ -135,8 +135,8 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
         (SELECT COUNT(*)::int FROM runs WHERE created_at > date_trunc('day', now())) AS runs_today,
         (SELECT COUNT(*)::int FROM runs WHERE accepted AND created_at > date_trunc('day', now())) AS accepted_today,
         (SELECT COALESCE(AVG(score), 0)::float FROM runs WHERE accepted AND season_id = $1) AS avg_score,
-        (SELECT COALESCE(MAX(best_score), 0)::int FROM best_scores WHERE season_id = $1) AS best_score,
-        (SELECT COUNT(*)::int FROM best_scores WHERE season_id = $1) AS on_board,
+        (SELECT COALESCE(MAX(b.best_score), 0)::int FROM best_scores b JOIN players p ON p.tg_id = b.tg_id WHERE b.season_id = $1 AND NOT p.banned) AS best_score,
+        (SELECT COUNT(*)::int FROM best_scores b JOIN players p ON p.tg_id = b.tg_id WHERE b.season_id = $1 AND NOT p.banned) AS on_board,
         (SELECT COUNT(*)::int FROM referrals WHERE qualified) AS referrals,
         (SELECT COUNT(*)::int FROM players WHERE banned) AS banned,
         (SELECT COUNT(*)::int FROM bot_users) AS bot_users,
@@ -182,7 +182,7 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
     season = season || current;
     limit = Math.max(1, Math.min(200, limit || 50));
     const params = [season, limit];
-    let where = 'b.season_id = $1';
+    let where = 'b.season_id = $1 AND NOT p.banned';
     if (q) {
       params.push('%' + q.toLowerCase().replace(/[%_]/g, '') + '%');
       where += ` AND (lower(coalesce(p.username,'')) LIKE $3
@@ -201,8 +201,8 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
     );
     const info = await pool.query(
       `SELECT s.id, s.name, s.started_at, s.ended_at,
-              (SELECT COUNT(*)::int FROM best_scores b WHERE b.season_id = s.id) AS total,
-              (SELECT COALESCE(MAX(best_score),0)::int FROM best_scores b WHERE b.season_id = s.id) AS best
+              (SELECT COUNT(*)::int FROM best_scores b JOIN players pb ON pb.tg_id = b.tg_id WHERE b.season_id = s.id AND NOT pb.banned) AS total,
+              (SELECT COALESCE(MAX(b.best_score),0)::int FROM best_scores b JOIN players pb ON pb.tg_id = b.tg_id WHERE b.season_id = s.id AND NOT pb.banned) AS best
        FROM seasons s WHERE s.id = $1`,
       [season]
     );
@@ -286,6 +286,7 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
               (SELECT COUNT(*)::int FROM referrals rf WHERE rf.inviter_tg_id = p.tg_id AND rf.qualified) AS referrals
        FROM players p
        LEFT JOIN best_scores b ON b.tg_id = p.tg_id AND b.season_id = $1
+       WHERE NOT p.banned
        ORDER BY COALESCE(b.best_score, 0) DESC, p.created_at ASC`,
       [season]
     );
@@ -589,8 +590,8 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
       const cur = await meta.currentSeason();
       const r = await pool.query(
         `SELECT s.id, s.name, s.started_at, s.ended_at, s.note,
-                (SELECT COUNT(*)::int FROM best_scores b WHERE b.season_id = s.id) AS players,
-                (SELECT COALESCE(MAX(best_score),0)::int FROM best_scores b WHERE b.season_id = s.id) AS best
+                (SELECT COUNT(*)::int FROM best_scores b JOIN players pb ON pb.tg_id = b.tg_id WHERE b.season_id = s.id AND NOT pb.banned) AS players,
+                (SELECT COALESCE(MAX(b.best_score),0)::int FROM best_scores b JOIN players pb ON pb.tg_id = b.tg_id WHERE b.season_id = s.id AND NOT pb.banned) AS best
          FROM seasons s ORDER BY s.id DESC`
       );
       return send(req, res, 200, { ok: true, current: cur, seasons: r.rows });
@@ -775,7 +776,7 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
       const r = await pool.query(
         `SELECT b.tg_id, b.best_score, b.runs_count, b.achieved_at, p.username, p.first_name, p.last_name
          FROM best_scores b JOIN players p ON p.tg_id = b.tg_id
-         WHERE b.season_id = $1
+         WHERE b.season_id = $1 AND NOT p.banned
          ORDER BY b.best_score DESC, b.achieved_at ASC, b.tg_id ASC LIMIT 5`,
         [sid]
       );

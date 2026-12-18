@@ -298,9 +298,11 @@ async function rankOf(client, tgId, seasonId) {
   const sid = seasonId || await meta.currentSeason();
   const r = await client.query(
     `SELECT b.best_score, b.achieved_at,
-       (SELECT COUNT(*) FROM best_scores x WHERE x.season_id = b.season_id AND (x.best_score > b.best_score
+       (SELECT COUNT(*) FROM best_scores x JOIN players px ON px.tg_id = x.tg_id
+         WHERE x.season_id = b.season_id AND NOT px.banned AND (x.best_score > b.best_score
           OR (x.best_score = b.best_score AND (x.achieved_at < b.achieved_at OR (x.achieved_at = b.achieved_at AND x.tg_id < b.tg_id))))) + 1 AS rank
-     FROM best_scores b WHERE b.season_id = $1 AND b.tg_id = $2`,
+     FROM best_scores b JOIN players pb ON pb.tg_id = b.tg_id
+     WHERE b.season_id = $1 AND b.tg_id = $2 AND NOT pb.banned`,
     [sid, tgId]
   );
   if (!r.rows.length) return null;
@@ -567,11 +569,11 @@ async function handleLeaderboard(req, res, url) {
   const top = await pool.query(
     `SELECT b.tg_id, b.best_score, p.username, p.first_name, p.last_name, p.photo_url
      FROM best_scores b JOIN players p ON p.tg_id = b.tg_id
-     WHERE b.season_id = $1
+     WHERE b.season_id = $1 AND NOT p.banned
      ORDER BY b.best_score DESC, b.achieved_at ASC, b.tg_id ASC LIMIT $2`,
     [seasonId, limit]
   );
-  const total = await pool.query('SELECT COUNT(*)::int AS n FROM best_scores WHERE season_id = $1', [seasonId]);
+  const total = await pool.query('SELECT COUNT(*)::int AS n FROM best_scores b JOIN players p ON p.tg_id = b.tg_id WHERE b.season_id = $1 AND NOT p.banned', [seasonId]);
   const rows = top.rows.map((r, i) => ({
     rank: i + 1,
     name: displayName(r),
