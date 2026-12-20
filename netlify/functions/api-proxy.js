@@ -3,7 +3,7 @@
 // do not have to connect to onrender.com / Render IPs directly.
 'use strict';
 
-const UPSTREAM = 'https://musthave-run-api.onrender.com';
+const UPSTREAM = 'https://br-crimson-fog-bharpzub-api.compute.c-10.eu-central-1.aws.neon.tech';
 
 function allowedOrigin(origin) {
   if (!origin) return '';

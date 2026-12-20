@@ -40,7 +40,7 @@ window.MH_TG = (function () {
 
   // Online leaderboard API. `?api=<url>` overrides the list for local testing.
   // Try a RU-reachable proxy first (Netlify, once imported — see README), then Render.
-  const DEFAULT_API = 'https://musthave-run-api.onrender.com';
+  const DEFAULT_API = 'https://br-crimson-fog-bharpzub-api.compute.c-10.eu-central-1.aws.neon.tech';
   const API_BASES = [
     'https://musthave-run-api.netlify.app',
     DEFAULT_API

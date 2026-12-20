@@ -4,7 +4,7 @@
   const TOKEN_KEY = 'mh_admin_token_v1';
   const DEFAULTS = [
     'https://musthave-run-api.netlify.app',
-    'https://musthave-run-api.onrender.com'
+    'https://br-crimson-fog-bharpzub-api.compute.c-10.eu-central-1.aws.neon.tech'
   ];
 
   function resolveBases() {
