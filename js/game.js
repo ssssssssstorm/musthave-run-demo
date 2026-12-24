@@ -371,7 +371,7 @@
         const kind = r.lives.kinds && r.lives.kinds.referral ? 'referral' : (r.lives.kinds && r.lives.kinds.admin ? 'admin' : '');
         showAppToast(kind === 'admin'
           ? ('+' + n + ' ЖИЗНЬ от админа!')
-          : ('+' + n + ' ЖИЗНЬ за друга!'), 3200);
+          : ('+' + n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? 'ЖИЗНЬ' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'ЖИЗНИ' : 'ЖИЗНЕЙ')) + ' за друга!'), 3200);
         MH_TG.haptic('success');
       }
       // The server counts the lives. When it says the lives are gone, the countdown runs to the moment the next

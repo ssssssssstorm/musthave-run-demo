@@ -454,7 +454,7 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
           );
           if (ins.rows.length) {
             await pool.query('UPDATE players SET invited_by = COALESCE(invited_by, $2) WHERE tg_id = $1', [c.tg_id, inviter]);
-            await pool.query(`INSERT INTO life_grants (tg_id, kind, amount, meta) VALUES ($1, 'referral', 1, $2)`, [inviter, JSON.stringify({ invitee: String(c.tg_id), backfill: true })]);
+            await pool.query(`INSERT INTO life_grants (tg_id, kind, amount, meta) VALUES ($1, 'referral', $3, $2)`, [inviter, JSON.stringify({ invitee: String(c.tg_id), backfill: true }), meta.REF_REWARD]);
           }
         }
       }

@@ -1,7 +1,7 @@
 // Player session: upsert, referral qualification, pending life grants.
 'use strict';
 
-const { REF_DAILY_CAP, BOT_USERNAME, DEFAULT_LIVES, VIP_LIVES, mskDayStart } = require('./meta');
+const { REF_DAILY_CAP, REF_REWARD, BOT_USERNAME, DEFAULT_LIVES, VIP_LIVES, mskDayStart } = require('./meta');
 const tgBot = require('./telegram-bot');
 
 function parseRef(raw) {
@@ -188,8 +188,8 @@ function createSession(pool, meta, gate) {
       return { ok: true, credited: false, reason: 'daily_cap', inviterId };
     }
     await client.query(
-      `INSERT INTO life_grants (tg_id, kind, amount, meta) VALUES ($1, 'referral', 1, $2)`,
-      [inviterId, JSON.stringify({ invitee: user.id })]
+      `INSERT INTO life_grants (tg_id, kind, amount, meta) VALUES ($1, 'referral', $3, $2)`,
+      [inviterId, JSON.stringify({ invitee: user.id }), REF_REWARD]
     );
     return { ok: true, credited: true, inviterId };
   }

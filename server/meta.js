@@ -5,7 +5,8 @@ const SEED_VIPS = ['pnkmnmr', 'musthave_pinkman', 'ttvwraithh', 'andreisibiriako
 const ADMIN_USERNAMES = ['ttvwraithh', 'pnkmnmr', 'pnkmnmrp', 'musthave_pinkman'];
 const DEFAULT_LIVES = 5;
 const VIP_LIVES = 100;
-const REF_DAILY_CAP = 10;
+const REF_DAILY_CAP = 100; // referral lives per inviter per day (10 friends x 10 lives)
+const REF_REWARD = 10; // lives per qualified invited friend
 const SUB_CACHE_MS = 10 * 60 * 1000;
 const CHANNEL = {
   username: 'musthavetobacco',
@@ -206,6 +207,7 @@ module.exports = {
   DEFAULT_LIVES,
   VIP_LIVES,
   REF_DAILY_CAP,
+  REF_REWARD,
   SUB_CACHE_MS,
   CHANNEL,
   BOT_USERNAME,
