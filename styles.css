@@ -1182,6 +1182,8 @@ html, body {
 .hud-pause-btn {
   font-size: 9px;
   letter-spacing: -1px;
+  pointer-events: auto;
+  cursor: pointer;
 }
 .hud-x2 {
   background: linear-gradient(180deg, #FFD100, #FF9E1B);
