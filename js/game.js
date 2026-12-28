@@ -232,6 +232,25 @@
   // DOM Elements
   const hudPills = document.getElementById('hud-pills');
   const btnHudBack = document.getElementById('btn-hud-back');
+  const btnHudPause = document.getElementById('btn-hud-pause');
+  const hudX2El = document.getElementById('hud-x2');
+  const screenPause = document.getElementById('screen-pause');
+  const pauseScoreEl = document.getElementById('pause-score');
+  const btnPauseResume = document.getElementById('btn-pause-resume');
+  const btnPauseMenu = document.getElementById('btn-pause-menu');
+  const btnAdvent = document.getElementById('btn-advent');
+  const adventBadge = document.getElementById('advent-badge');
+  const screenAdvent = document.getElementById('screen-advent');
+  const adventGrid = document.getElementById('advent-grid');
+  const adventBanner = document.getElementById('advent-banner');
+  const adventSubtitle = document.getElementById('advent-subtitle');
+  const btnAdventBack = document.getElementById('btn-advent-back');
+  const screenSkins = document.getElementById('screen-skins');
+  const skinsGrid = document.getElementById('skins-grid');
+  const btnSkinsBack = document.getElementById('btn-skins-back');
+  const tabRatingBest = document.getElementById('tab-rating-best');
+  const tabRatingTotal = document.getElementById('tab-rating-total');
+  const hatLabelEl = document.getElementById('hat-label');
   const hudFruitIcon = document.getElementById('hud-fruit-icon');
   const hudHeartIcon = document.getElementById('hud-heart-icon');
   const hudScorePill = document.getElementById('hud-score').parentElement;
@@ -338,7 +357,8 @@
   });
 
   async function syncServerSession() {
-    if (!MH_TG.isTelegram || !MH_TG.isTelegram()) return;
+    const canSync = (MH_TG.isTelegram && MH_TG.isTelegram()) || (MH_TG.isPreviewMode && MH_TG.isPreviewMode());
+    if (!canSync) return;
     try {
       const r = await MH_TG.openSession();
       if (!r || !r.ok) return;
@@ -376,11 +396,25 @@
       }
       // The server counts the lives. When it says the lives are gone, the countdown runs to the moment the next
       // life really comes back (freeAt); if the server cannot tell when, we do not lock the player out.
+      if (r.activeSkin) {
+        saveState.activeSkin = r.activeSkin;
+        saveState.santaHat = r.activeSkin === 'cap';
+      }
+      if (Array.isArray(r.unlockedSkins) && r.unlockedSkins.length) {
+        saveState.unlockedSkins = r.unlockedSkins;
+      }
+      if (typeof r.startShields === 'number') saveState.startShields = r.startShields;
+      saveState.x2Active = !!r.x2Active;
+      saveState.x2Until = r.x2Until || null;
+      saveState.vipUntil = r.vipUntil || null;
+      serverMeta.adventUnclaimed = !!r.adventUnclaimed;
+      if (adventBadge) adventBadge.classList.toggle('hidden', !serverMeta.adventUnclaimed);
       if (r.lives && typeof r.lives.left === 'number') {
         serverMeta.livesSynced = true;
         const left = Math.max(0, r.lives.left);
         const freeMs = r.lives.freeAt ? Date.parse(r.lives.freeAt) : NaN;
         if (r.maxLives) saveState.maxLives = r.maxLives;
+        saveState.freeAt = r.lives.freeAt || null;
         if (left > 0) {
           saveState.lives = left;
           saveState.depletedAt = null;
@@ -388,6 +422,9 @@
           saveState.lives = 0;
           saveState.depletedAt = Date.now();
         }
+        MH_STORAGE.save(saveState);
+        refreshStartUI();
+      } else {
         MH_STORAGE.save(saveState);
         refreshStartUI();
       }
@@ -418,7 +455,7 @@
   try {
     saveState = MH_STORAGE.load();
   } catch (e) {
-    saveState = { lives: 5, maxLives: 5, bestScore: 0, gamesPlayed: 0, subscribed: false, sound: true, music: true, santaHat: false, hints: {} };
+    saveState = { lives: 10, maxLives: 10, bestScore: 0, gamesPlayed: 0, subscribed: false, sound: true, music: true, santaHat: true, activeSkin: 'cap', unlockedSkins: ['default', 'cap'], startShields: 0, x2Active: false, hints: {} };
     if (window.__MH_CRASH) { /* keep going; storage already has a memory fallback */ }
   }
   MH_AUDIO.setEnabled(saveState.sound !== false);
@@ -602,16 +639,16 @@
     skyCanvas.height = GROUND_Y;
     const sctx = skyCanvas.getContext('2d');
     renderDitheredGradient(sctx, W, GROUND_Y, [
-      { y: 0.00, col: hexToRgb('#2A154B') },
-      { y: 0.14, col: hexToRgb('#471F5E') },
-      { y: 0.28, col: hexToRgb('#6E2C6E') },
-      { y: 0.42, col: hexToRgb('#9B3B7B') },
-      { y: 0.55, col: hexToRgb('#CE4B86') },
-      { y: 0.67, col: hexToRgb('#F5628D') },
-      { y: 0.78, col: hexToRgb('#FF7E75') },
-      { y: 0.88, col: hexToRgb('#FF9B68') },
-      { y: 0.95, col: hexToRgb('#FFB76B') },
-      { y: 1.00, col: hexToRgb('#FFD57A') },
+      { y: 0.00, col: hexToRgb('#140829') },
+      { y: 0.14, col: hexToRgb('#241042') },
+      { y: 0.28, col: hexToRgb('#3D1A57') },
+      { y: 0.42, col: hexToRgb('#62266B') },
+      { y: 0.56, col: hexToRgb('#8D3478') },
+      { y: 0.69, col: hexToRgb('#BA467E') },
+      { y: 0.80, col: hexToRgb('#D9607A') },
+      { y: 0.90, col: hexToRgb('#EB7F72') },
+      { y: 0.96, col: hexToRgb('#F49D72') },
+      { y: 1.00, col: hexToRgb('#F7BD7E') },
     ]);
 
     // Vice City Retro Sliced Pixel Sun
@@ -1164,8 +1201,15 @@
     slide1: { x: 19, y: -4 },
   };
 
+  function getActiveSkinKey() {
+    return (saveState && saveState.activeSkin) || (saveState && saveState.santaHat ? 'cap' : 'default');
+  }
+
   function drawCorgiPose(targetCtx, poseKey, x, y, scale = 1) {
-    const sprites = MH_SPRITES.corgi;
+    const skinKey = getActiveSkinKey();
+    const sprites = (MH_SPRITES.getCorgiSkin ? MH_SPRITES.getCorgiSkin(skinKey) : MH_SPRITES.corgi);
+    const padL = sprites.padL || 0;
+    const padT = sprites.padT || 0;
     let sprite = sprites.sideRight;
     let anchor = HAT_ANCHORS[poseKey] || { x: 14, y: -3 };
 
@@ -1176,22 +1220,22 @@
       sprite = sprites.slide[parseInt(poseKey.slice(5), 10) || 0];
     } else if (poseKey === 'sideLeft') {
       sprite = sprites.sideLeft;
-      anchor = { x: sprite.width - HAT_ANCHORS.sideRight.x - MH_SPRITES.santaHat.width, y: HAT_ANCHORS.sideRight.y };
+      anchor = { x: MH_SPRITES.corgi.sideLeft.width - HAT_ANCHORS.sideRight.x - MH_SPRITES.santaHat.width, y: HAT_ANCHORS.sideRight.y };
     } else if (poseKey === 'frontLeft') {
       sprite = sprites.frontLeft;
-      anchor = { x: sprite.width - HAT_ANCHORS.frontRight.x - MH_SPRITES.santaHat.width, y: HAT_ANCHORS.frontRight.y };
+      anchor = { x: MH_SPRITES.corgi.frontLeft.width - HAT_ANCHORS.frontRight.x - MH_SPRITES.santaHat.width, y: HAT_ANCHORS.frontRight.y };
     } else if (poseKey === 'backLeft') {
       sprite = sprites.backLeft;
-      anchor = { x: sprite.width - HAT_ANCHORS.backRight.x - MH_SPRITES.santaHat.width, y: HAT_ANCHORS.backRight.y };
+      anchor = { x: MH_SPRITES.corgi.backLeft.width - HAT_ANCHORS.backRight.x - MH_SPRITES.santaHat.width, y: HAT_ANCHORS.backRight.y };
     } else if (sprites[poseKey]) {
       sprite = sprites[poseKey];
     }
 
     const px = Math.round(x);
     const py = Math.round(y);
-    targetCtx.drawImage(sprite, px, py, sprite.width * scale, sprite.height * scale);
+    targetCtx.drawImage(sprite, px - padL * scale, py - padT * scale, sprite.width * scale, sprite.height * scale);
 
-    if (saveState.santaHat) {
+    if (skinKey === 'cap') {
       const hat = MH_SPRITES.santaHat;
       targetCtx.drawImage(
         hat,
@@ -1406,8 +1450,18 @@
       showScreen('sub');
       return;
     }
-    if (res && res.ok && res.allowed && typeof res.livesLeft === 'number') {
-      saveState.lives = Math.max(1, res.livesLeft);
+    pendingStartShield = false;
+    if (res && res.ok && res.allowed) {
+      if (typeof res.livesLeft === 'number') saveState.lives = Math.max(1, res.livesLeft);
+      if (res.startShield) {
+        pendingStartShield = true;
+        if (typeof res.startShieldsLeft === 'number') saveState.startShields = res.startShieldsLeft;
+      }
+      if (typeof res.x2Active === 'boolean') saveState.x2Active = res.x2Active;
+      MH_STORAGE.save(saveState);
+    } else if (saveState.startShields > 0 && !(MH_TG.isTelegram && MH_TG.isTelegram()) && !(MH_TG.isPreviewMode && MH_TG.isPreviewMode())) {
+      pendingStartShield = true;
+      saveState.startShields = Math.max(0, saveState.startShields - 1);
       MH_STORAGE.save(saveState);
     }
     // Allowed, or no clear answer (network, timeout, 429, 500): never block a player because of the check.
@@ -1417,6 +1471,8 @@
   }
 
   let pendingRunId = null;
+  let pendingStartShield = false;
+  let paused = false;
   function resetRunWorld() {
     WORLD.bonusAwarded = [false, false, false];
     WORLD.rankIndex = 0;
@@ -1459,7 +1515,11 @@
     WORLD.combo = 0;
     WORLD.mult = 1;
     WORLD.magnetT = 0;
-    WORLD.shield = false;
+    WORLD.shield = !!pendingStartShield;
+    if (pendingStartShield) {
+      pendingStartShield = false;
+      showAppToast('ЩИТ СО СТАРТА АКТИВЕН!', 2200);
+    }
     WORLD.invulnT = 0;
     WORLD.softFlash = 0;
     WORLD.rain = null;
@@ -1515,6 +1575,7 @@
     hudMagnetEl.classList.toggle('low', mag > 0 && mag <= 1);
     if (mag > 0) hudMagnetT.textContent = String(mag);
     hudShieldEl.classList.toggle('hidden', !WORLD.shield);
+    if (hudX2El) hudX2El.classList.toggle('hidden', !saveState.x2Active);
   }
 
   // One-time pixel toasts, remembered in the save so each feature is explained only once
@@ -2473,7 +2534,28 @@
   window.addEventListener('keyup', (e) => {
     if (e.code === 'ArrowDown' || e.code === 'KeyS') WORLD.duckKey = false;
   });
-  window.addEventListener('blur', () => { WORLD.duckKey = false; WORLD.duckTouch = false; });
+  function setPaused(val) {
+    if (val && mode !== 'play') return;
+    paused = !!val;
+    if (screenPause) screenPause.classList.toggle('hidden', !paused);
+    if (paused && pauseScoreEl) pauseScoreEl.textContent = String(WORLD.score || 0);
+    if (!paused) lastTs = performance.now();
+  }
+  window.addEventListener('keydown', (e) => {
+    if ((e.code === 'KeyP' || e.code === 'Escape') && mode === 'play') {
+      e.preventDefault();
+      MH_AUDIO.click();
+      setPaused(!paused);
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && mode === 'play' && !paused) setPaused(true);
+  });
+  window.addEventListener('blur', () => {
+    WORLD.duckKey = false;
+    WORLD.duckTouch = false;
+    if (mode === 'play' && !paused) setPaused(true);
+  });
 
   // ============================================================
   // UI / SCREEN TRANSITIONS
@@ -2521,10 +2603,14 @@
   }
 
   function showScreen(name) {
+    paused = false;
     screenStart.classList.add('hidden');
     screenSub.classList.add('hidden');
     screenGameOver.classList.add('hidden');
     screenRating.classList.add('hidden');
+    if (screenPause) screenPause.classList.add('hidden');
+    if (screenAdvent) screenAdvent.classList.add('hidden');
+    if (screenSkins) screenSkins.classList.add('hidden');
     topControls.classList.add('hidden');
     hudPills.classList.add('hidden');
 
@@ -2656,7 +2742,7 @@
 
   function renderRatingOnline(data) {
     ratingList.innerHTML = '';
-    const inTg = MH_TG.isTelegram();
+    const inTg = MH_TG.isTelegram() || (MH_TG.isPreviewMode && MH_TG.isPreviewMode());
     if (!inTg) ratingList.appendChild(ratingNote('ОТКРОЙ ИГРУ В TELEGRAM, ЧТОБЫ ПОПАСТЬ В РЕЙТИНГ', 'hint'));
     const top = data.top || [];
     if (!top.length) ratingList.appendChild(ratingNote('ПОКА ПУСТО. СТАНЬ ПЕРВЫМ!'));
@@ -2677,27 +2763,225 @@
     if (meRow && meRow.scrollIntoView) meRow.scrollIntoView({ block: 'nearest' });
   }
 
+  let ratingMode = 'best';
+  function setRatingTab(m) {
+    ratingMode = m === 'total' ? 'total' : 'best';
+    if (tabRatingBest) {
+      tabRatingBest.classList.toggle('active', ratingMode === 'best');
+      tabRatingBest.setAttribute('aria-selected', String(ratingMode === 'best'));
+    }
+    if (tabRatingTotal) {
+      tabRatingTotal.classList.toggle('active', ratingMode === 'total');
+      tabRatingTotal.setAttribute('aria-selected', String(ratingMode === 'total'));
+    }
+    populateRating();
+  }
+  if (tabRatingBest) tabRatingBest.addEventListener('click', () => { MH_AUDIO.click(); setRatingTab('best'); });
+  if (tabRatingTotal) tabRatingTotal.addEventListener('click', () => { MH_AUDIO.click(); setRatingTab('total'); });
+
   function populateRating() {
     const req = ++ratingReq;
-    if (ratingSeasonEl) ratingSeasonEl.textContent = 'СЕЗОН #1 • ОНЛАЙН';
+    if (ratingSeasonEl) ratingSeasonEl.textContent = 'СЕЗОН #1 • ' + (ratingMode === 'total' ? 'ОБЩИЙ ЗАЧЁТ' : 'ЛУЧШИЙ ЗАБЕГ');
     ratingList.innerHTML = '';
     ratingList.appendChild(ratingSpinner());
-    MH_TG.fetchLeaderboard()
+    MH_TG.fetchLeaderboard(50, ratingMode)
       .then((data) => { if (req === ratingReq) renderRatingOnline(data); })
       .catch(() => { if (req === ratingReq) renderRatingOffline(); });
   }
 
 
   btnHudBack.addEventListener('click', () => {
+    setPaused(false);
     MH_AUDIO.click();
     showScreen('menu');
   });
 
-  btnHat.addEventListener('click', () => {
-    saveState.santaHat = !saveState.santaHat;
-    MH_STORAGE.save(saveState);
+  if (btnHudPause) btnHudPause.addEventListener('click', () => {
+    if (mode !== 'play') return;
     MH_AUDIO.click();
-    refreshStartUI();
+    setPaused(!paused);
+  });
+  if (btnPauseResume) btnPauseResume.addEventListener('click', () => {
+    MH_AUDIO.click();
+    setPaused(false);
+  });
+  if (btnPauseMenu) btnPauseMenu.addEventListener('click', () => {
+    setPaused(false);
+    MH_AUDIO.click();
+    showScreen('menu');
+  });
+
+  // --- Skin Selector Modal ---
+  const SKIN_META = [
+    { key: 'default', name: 'Обычный' },
+    { key: 'cap', name: 'Колпак' },
+    { key: 'santa', name: 'Санта' },
+    { key: 'reindeer', name: 'Олень' },
+    { key: 'tree', name: 'Ёлка' },
+    { key: 'snowman', name: 'Снеговик' },
+    { key: 'sweater', name: 'В свитере' },
+    { key: 'dino', name: 'Динозавр' },
+  ];
+
+  function renderSkinsGrid() {
+    if (!skinsGrid) return;
+    skinsGrid.innerHTML = '';
+    const unlocked = Array.isArray(saveState.unlockedSkins) ? saveState.unlockedSkins : ['default', 'cap'];
+    const active = getActiveSkinKey();
+    SKIN_META.forEach((sk) => {
+      const isUnlocked = unlocked.indexOf(sk.key) !== -1;
+      const isActive = active === sk.key;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'skin-tile' + (isActive ? ' is-active' : '') + (!isUnlocked ? ' is-locked' : '');
+      const cv = document.createElement('canvas');
+      cv.width = 40;
+      cv.height = 32;
+      const cctx = cv.getContext('2d');
+      cctx.imageSmoothingEnabled = false;
+      const set = MH_SPRITES.getCorgiSkin ? MH_SPRITES.getCorgiSkin(sk.key) : MH_SPRITES.corgi;
+      const spr = set.hero;
+      const ox = Math.floor((40 - spr.width) / 2);
+      const oy = Math.floor((32 - spr.height) / 2) + (sk.key === 'cap' ? 2 : 0);
+      cctx.drawImage(spr, ox, oy);
+      if (sk.key === 'cap') {
+        cctx.drawImage(MH_SPRITES.santaHat, ox + HAT_ANCHORS.hero.x, oy + HAT_ANCHORS.hero.y);
+      }
+      btn.appendChild(cv);
+      const nm = document.createElement('div');
+      nm.className = 'sk-name';
+      nm.textContent = sk.name;
+      btn.appendChild(nm);
+      const tag = document.createElement('div');
+      tag.className = 'sk-tag';
+      tag.textContent = isActive ? 'НАДЕТ' : (isUnlocked ? 'ВЫБРАТЬ' : 'В АДВЕНТЕ');
+      btn.appendChild(tag);
+      btn.addEventListener('click', () => {
+        if (!isUnlocked) {
+          showAppToast('Открой этот скин в Адвенте!');
+          return;
+        }
+        MH_AUDIO.click();
+        saveState.activeSkin = sk.key;
+        saveState.santaHat = (sk.key === 'cap');
+        MH_STORAGE.save(saveState);
+        renderSkinsGrid();
+        refreshStartUI();
+        if (MH_TG.setSkin) MH_TG.setSkin(sk.key).catch(() => {});
+      });
+      skinsGrid.appendChild(btn);
+    });
+  }
+
+  btnHat.addEventListener('click', () => {
+    MH_AUDIO.click();
+    renderSkinsGrid();
+    if (screenSkins) screenSkins.classList.remove('hidden');
+  });
+  if (btnSkinsBack) btnSkinsBack.addEventListener('click', () => {
+    MH_AUDIO.click();
+    if (screenSkins) screenSkins.classList.add('hidden');
+  });
+
+  // --- 12-Day Advent Calendar Modal ---
+  const ADVENT_ICONS = {
+    shield: '🛡️',
+    skin_ny: '🎅',
+    skin_dino: '🦖',
+    score: '⭐',
+    lives: '❤️',
+    vip: '👑',
+    x2: '⚡',
+    mystery: '🎁',
+  };
+
+  function renderAdventGrid(data) {
+    if (!adventGrid) return;
+    adventGrid.innerHTML = '';
+    if (adventSubtitle && data.today) {
+      adventSubtitle.textContent = '30 ДЕК — 10 ЯНВ • СЕГОДНЯ: ' + data.today.split('-').reverse().join('.');
+    }
+    const days = (data && data.days) || [];
+    days.forEach((d) => {
+      const cell = document.createElement('button');
+      cell.type = 'button';
+      cell.className = 'advent-cell is-' + d.status;
+      const statusText = d.status === 'claimed' ? '✓ ОТКРЫТ'
+                       : d.status === 'available' ? 'ОТКРЫТЬ!'
+                       : d.status === 'missed' ? 'ПРОПУЩЕН'
+                       : '🔒 СКОРО';
+      const titleText = (d.status === 'claimed' && d.claimedDetail && d.claimedDetail.title) ? d.claimedDetail.title : d.title;
+      cell.innerHTML =
+        '<div class="ac-date">' + d.label + '</div>' +
+        '<div class="ac-icon">' + (ADVENT_ICONS[d.icon] || '🎁') + '</div>' +
+        '<div class="ac-title">' + titleText + '</div>' +
+        '<div class="ac-status">' + statusText + '</div>';
+      if (d.status === 'available') {
+        cell.addEventListener('click', () => {
+          cell.disabled = true;
+          MH_AUDIO.click();
+          MH_TG.claimAdvent(d.date).then((res) => {
+            if (!res || !res.ok) {
+              showAppToast('Не удалось открыть подарок');
+              cell.disabled = false;
+              return;
+            }
+            MH_TG.haptic('success');
+            if (adventBanner && res.reward && res.reward.message) {
+              adventBanner.textContent = '🎉 ' + res.reward.message;
+              adventBanner.classList.remove('hidden');
+            }
+            if (res.player) {
+              saveState.activeSkin = res.player.activeSkin;
+              saveState.santaHat = res.player.activeSkin === 'cap';
+              saveState.unlockedSkins = res.player.unlockedSkins;
+              saveState.startShields = res.player.startShields;
+              saveState.x2Active = !!res.player.x2Active;
+              saveState.x2Until = res.player.x2Until;
+              saveState.vipUntil = res.player.vipUntil;
+              MH_STORAGE.save(saveState);
+            }
+            serverMeta.adventUnclaimed = !!res.hasUnclaimedToday;
+            if (adventBadge) adventBadge.classList.toggle('hidden', !serverMeta.adventUnclaimed);
+            renderAdventGrid(res);
+            syncServerSession();
+          }).catch(() => {
+            showAppToast('Нет связи с сервером');
+            cell.disabled = false;
+          });
+        });
+      }
+      adventGrid.appendChild(cell);
+    });
+  }
+
+  function openAdventModal() {
+    if (!screenAdvent) return;
+    if (adventBanner) adventBanner.classList.add('hidden');
+    screenAdvent.classList.remove('hidden');
+    adventGrid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:18px;font-size:9px;">ЗАГРУЗКА...</div>';
+    if (MH_TG.fetchAdvent) {
+      MH_TG.fetchAdvent().then((data) => {
+        if (data && data.ok) {
+          serverMeta.adventUnclaimed = !!data.hasUnclaimedToday;
+          if (adventBadge) adventBadge.classList.toggle('hidden', !serverMeta.adventUnclaimed);
+          renderAdventGrid(data);
+        } else {
+          adventGrid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:16px;font-size:9px;">Открой игру в Telegram, чтобы открывать подарки Адвента!</div>';
+        }
+      }).catch(() => {
+        adventGrid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:16px;font-size:9px;">Нет связи с сервером</div>';
+      });
+    }
+  }
+
+  if (btnAdvent) btnAdvent.addEventListener('click', () => {
+    MH_AUDIO.click();
+    openAdventModal();
+  });
+  if (btnAdventBack) btnAdventBack.addEventListener('click', () => {
+    MH_AUDIO.click();
+    if (screenAdvent) screenAdvent.classList.add('hidden');
   });
 
   function refreshMusicUI() {
@@ -3528,7 +3812,18 @@
         showAppToast('Попытки на сегодня закончились, результат сохранён на проверку', 3600);
         return;
       }
-      if (r.ok) return;
+      if (r.ok) {
+        if (r.x2Applied && typeof r.finalScore === 'number') {
+          if (r.finalScore > saveState.bestScore) {
+            saveState.bestScore = r.finalScore;
+            MH_STORAGE.save(saveState);
+          }
+          const goScore = document.getElementById('go-score');
+          if (goScore) goScore.textContent = String(r.finalScore);
+          showAppToast('⚡ МНОЖИТЕЛЬ x2! ИТОГО: ' + r.finalScore, 3400);
+        }
+        return;
+      }
       if (r.error === 'not_subscribed') {
         showAppToast('Подпишись на канал, чтобы результат попал в рейтинг', 3600);
       } else if (r.error === 'daily_cap') {
@@ -3583,6 +3878,7 @@
     const mx = W - 28;
     const my = Math.max(22, Math.min(42, MENU_GROUND_Y - 178));
     ctx.drawImage(MH_SPRITES.ambient.moon, mx, my);
+    drawSantaSleigh(my + 2);
 
     // Integer 1x swaying night palms flanking the street (no fractional scaling!)
     const swR = Math.sin(WORLD.time * 2.1 + 0.5);
@@ -3980,6 +4276,7 @@
       ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
     }
 
+    drawWinterSnow();
     ctx.drawImage(vignetteCanvas, 0, 0);
   }
 
@@ -4083,6 +4380,9 @@
         ctx.fillRect(Math.round(sc.x) + 4, Math.round(sc.y) + 1, 1, 1);
       }
     }
+
+    // Santa in sleigh with reindeer flying across winter evening sky
+    drawSantaSleigh(Math.max(18, SUN_CY - 22));
 
     // Far birds
     for (const b of WORLD.birds) {
@@ -4582,12 +4882,134 @@
     }
   }
 
+  // ============================================================
+  // NEW YEAR AMBIENT: SUBTLE FALLING SNOW + FLYING SANTA SLEIGH
+  // ============================================================
+  const SNOWFLAKES = [];
+  for (let i = 0; i < 34; i++) {
+    SNOWFLAKES.push({
+      x: (i * 37) % 240,
+      y: (i * 53) % 420,
+      vy: 9 + (i % 4) * 5,
+      size: i % 5 === 0 ? 2 : 1,
+      phase: i * 1.13,
+      alpha: i % 5 === 0 ? 0.52 : 0.34,
+    });
+  }
+  const SANTA_FLY = { active: false, x: -60, y: 28, speed: 24, cooldown: 5.5 };
+
+  function updateWinterAmbient(dt) {
+    for (let i = 0; i < SNOWFLAKES.length; i++) {
+      const f = SNOWFLAKES[i];
+      f.y += f.vy * dt;
+      f.x += Math.sin(WORLD.time * 1.2 + f.phase) * 4.5 * dt;
+      if (f.y > H + 4) { f.y = -3; f.x = (f.x + 73) % Math.max(160, W); }
+      if (f.x < -4) f.x = W + 2;
+      if (f.x > W + 4) f.x = -2;
+    }
+    if (SANTA_FLY.active) {
+      SANTA_FLY.x += SANTA_FLY.speed * dt;
+      if (SANTA_FLY.x > W + 16) {
+        SANTA_FLY.active = false;
+        SANTA_FLY.cooldown = 14 + Math.random() * 10;
+      }
+    } else {
+      SANTA_FLY.cooldown -= dt;
+      if (SANTA_FLY.cooldown <= 0) {
+        SANTA_FLY.active = true;
+        SANTA_FLY.x = -50;
+      }
+    }
+  }
+
+  function drawSantaSleigh(baseY) {
+    if (!SANTA_FLY.active || !MH_SPRITES.ambient.santaSleigh) return;
+    const spr = MH_SPRITES.ambient.santaSleigh;
+    const sx = Math.round(SANTA_FLY.x);
+    const sy = Math.round(baseY + Math.sin(WORLD.time * 2.4) * 3);
+    for (let t = 1; t <= 4; t++) {
+      ctx.fillStyle = t % 2 ? 'rgba(255, 209, 0, 0.55)' : 'rgba(255, 249, 242, 0.45)';
+      ctx.fillRect(sx - t * 4, sy + 9 + ((t + Math.floor(WORLD.time * 8)) % 2), 1, 1);
+    }
+    ctx.drawImage(spr, sx, sy);
+  }
+
+  function drawWinterSnow() {
+    for (let i = 0; i < SNOWFLAKES.length; i++) {
+      const f = SNOWFLAKES[i];
+      if (f.x < 0 || f.x >= W || f.y < 0 || f.y >= H) continue;
+      ctx.fillStyle = f.size === 2 ? 'rgba(255,249,242,0.52)' : 'rgba(220,236,255,0.34)';
+      ctx.fillRect(Math.round(f.x), Math.round(f.y), f.size, f.size);
+    }
+  }
+
+  // Staging-only Preview Toolbar (active ONLY when ?preview=1)
+  (function initPreviewToolbar() {
+    if (!(MH_TG.isPreviewMode && MH_TG.isPreviewMode())) return;
+    const bar = document.getElementById('preview-toolbar');
+    const tog = document.getElementById('preview-toggle');
+    const panel = document.getElementById('preview-panel');
+    const sel = document.getElementById('preview-date-select');
+    const prevBtn = document.getElementById('prev-day-btn');
+    const nextBtn = document.getElementById('next-day-btn');
+    const resetBtn = document.getElementById('prev-reset-advent');
+    const skinsBtn = document.getElementById('prev-unlock-skins');
+    const livesBtn = document.getElementById('prev-add-lives');
+    const adminBtn = document.getElementById('prev-open-admin');
+    if (!bar) return;
+    bar.classList.remove('hidden');
+    if (sel && MH_TG.getPreviewDate) sel.value = MH_TG.getPreviewDate() || '2026-12-30';
+    if (tog && panel) tog.addEventListener('click', () => panel.classList.toggle('hidden'));
+    function applyDate(d) {
+      if (MH_TG.setPreviewDate) MH_TG.setPreviewDate(d);
+      if (sel) sel.value = d;
+      syncServerSession();
+      if (screenAdvent && !screenAdvent.classList.contains('hidden')) openAdventModal();
+      showAppToast('Дата МСК: ' + d.split('-').reverse().join('.'), 1800);
+    }
+    if (sel) sel.addEventListener('change', () => applyDate(sel.value));
+    if (prevBtn && sel) prevBtn.addEventListener('click', () => {
+      if (sel.selectedIndex > 0) { sel.selectedIndex -= 1; applyDate(sel.value); }
+    });
+    if (nextBtn && sel) nextBtn.addEventListener('click', () => {
+      if (sel.selectedIndex < sel.options.length - 1) { sel.selectedIndex += 1; applyDate(sel.value); }
+    });
+    if (resetBtn) resetBtn.addEventListener('click', () => {
+      MH_TG.previewAction('reset').then((r) => {
+        showAppToast('Адвент сброшен!');
+        syncServerSession();
+        if (screenAdvent && !screenAdvent.classList.contains('hidden') && r && r.ok) renderAdventGrid(r);
+      });
+    });
+    if (skinsBtn) skinsBtn.addEventListener('click', () => {
+      MH_TG.previewAction('unlock-skins').then(() => {
+        saveState.unlockedSkins = ['default', 'cap', 'santa', 'reindeer', 'tree', 'snowman', 'sweater', 'dino'];
+        MH_STORAGE.save(saveState);
+        renderSkinsGrid();
+        showAppToast('Все 8 скинов открыты!');
+      });
+    });
+    if (livesBtn) livesBtn.addEventListener('click', () => {
+      MH_TG.previewAction('add-lives').then(() => {
+        MH_STORAGE.grantLife(saveState, 5);
+        refreshStartUI();
+        showAppToast('+5 жизней добавлено!');
+      });
+    });
+    if (adminBtn) adminBtn.addEventListener('click', () => {
+      window.open('admin.html?preview=1', '_blank');
+    });
+  })();
+
   let debugFrozen = false;
   let lastTs = performance.now();
   function loop(ts) {
     const dt = Math.max(0, Math.min(0.05, (ts - lastTs) / 1000));
     lastTs = ts;
-    if (!debugFrozen) update(dt);
+    if (!debugFrozen && !paused) {
+      update(dt);
+      updateWinterAmbient(dt);
+    }
     renderMainCanvas();
     renderGameOverDiorama();
     requestAnimationFrame(loop);
@@ -4596,6 +5018,10 @@
   if (MH_LOCAL) window.__MH_DEBUG = {
     getState: () => ({ mode, score: WORLD.score, lives: saveState.lives, runTime: WORLD.runTime, W, H, GROUND_Y, invited: serverMeta.invited, gateRequired: serverMeta.gateRequired, subscribed: !!(serverMeta.subscribed || saveState.subscribed) }),
     showScreen,
+    setPaused,
+    openAdventModal,
+    renderSkinsGrid,
+    triggerSantaSleigh: () => { SANTA_FLY.active = true; SANTA_FLY.x = Math.round(W * 0.45); },
     showAppToast,
     setServerMeta: (o) => { serverMeta = Object.assign(serverMeta, o || {}); updateInviteUI(); },
     setMenuTime: (t) => { WORLD.menuTime = t; },

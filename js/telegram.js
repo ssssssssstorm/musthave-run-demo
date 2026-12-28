@@ -40,12 +40,17 @@ window.MH_TG = (function () {
 
   // Online leaderboard API. `?api=<url>` overrides the list for local testing.
   // Try a RU-reachable proxy first (Netlify, once imported — see README), then Render.
-  const DEFAULT_API = 'https://br-crimson-fog-bharpzub-api.compute.c-10.eu-central-1.aws.neon.tech';
+  const DEFAULT_API = 'https://br-restless-snow-bhp63vjs-api.compute.c-10.eu-central-1.aws.neon.tech';
   const API_BASES = [
-    'https://musthave-run-api.netlify.app',
     DEFAULT_API
   ];
-  const apiParam = new URLSearchParams(window.location.search).get('api');
+  const urlParams = new URLSearchParams(window.location.search);
+  const apiParam = urlParams.get('api');
+  const PREVIEW_MODE = urlParams.get('preview') === '1' || window.MH_PREVIEW_MODE === true;
+  let previewDate = urlParams.get('date') || (PREVIEW_MODE ? '2026-12-30' : '');
+  function isPreviewMode() { return PREVIEW_MODE; }
+  function getPreviewDate() { return previewDate; }
+  function setPreviewDate(d) { previewDate = String(d || ''); }
   function isKnownOrigin(origin) {
     if (!origin) return false;
     if (origin === 'https://musthave-run.onrender.com') return true;
@@ -57,7 +62,8 @@ window.MH_TG = (function () {
     return false;
   }
   function resolveApiBases() {
-    if (apiParam && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname) && /^https?:\/\//.test(apiParam)) return [apiParam.replace(/\/+$/, '')];
+    if (window.MH_STAGING_API) return [String(window.MH_STAGING_API).replace(/\/+$/, '')];
+    if (apiParam && (/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname) || PREVIEW_MODE) && /^https?:\/\//.test(apiParam)) return [apiParam.replace(/\/+$/, '')];
     try {
       if (isKnownOrigin(window.location.origin)) {
         const bases = [];
@@ -206,6 +212,11 @@ window.MH_TG = (function () {
   }
 
   function getInitData() {
+    if (PREVIEW_MODE) {
+      const real = (refreshTg() && tg.initData) || hashInitData();
+      if (real) return real;
+      return 'preview:999000001';
+    }
     const app = refreshTg();
     try {
       if (app && typeof app.initData === 'string' && app.initData.length > 20) return app.initData;
@@ -243,6 +254,10 @@ window.MH_TG = (function () {
   }
 
   async function apiFetch(path, opts, timeoutMs) {
+    if (PREVIEW_MODE && previewDate) {
+      opts = Object.assign({}, opts || {});
+      opts.headers = Object.assign({}, opts.headers || {}, { 'X-Preview-Date': previewDate });
+    }
     opts = opts || {};
     const bases = CONFIG.apiBases && CONFIG.apiBases.length ? CONFIG.apiBases : (CONFIG.apiBaseUrl ? [CONFIG.apiBaseUrl] : []);
     if (!bases.length) throw new Error('no_api');
@@ -514,8 +529,38 @@ window.MH_TG = (function () {
       d({ submitScore: submitScore, startRun: startRun });
     });
   } catch (_) {}
+  async function fetchAdvent() {
+    const initData = getInitData();
+    if (!initData) return { ok: false, error: 'not_telegram' };
+    const r = await apiFetch('/api/advent', { method: 'GET', headers: { 'X-Telegram-Init-Data': initData } }, 18000);
+    return r.data;
+  }
+
+  async function claimAdvent(date) {
+    return await postInit('/api/advent/claim', { date: date }, 18000);
+  }
+
+  async function setSkin(skin) {
+    return await postInit('/api/skin', { skin: skin }, 18000);
+  }
+
+  async function previewAction(action) {
+    if (!PREVIEW_MODE) return { ok: false, error: 'not_preview' };
+    const path = action === 'reset' ? '/api/advent/reset'
+               : action === 'unlock-skins' ? '/api/preview/unlock-skins'
+               : '/api/preview/add-lives';
+    return await postInit(path, {}, 18000);
+  }
+
   return {
     CONFIG,
+    isPreviewMode,
+    getPreviewDate,
+    setPreviewDate,
+    fetchAdvent,
+    claimAdvent,
+    setSkin,
+    previewAction,
     init,
     setChromeTheme,
     haptic,

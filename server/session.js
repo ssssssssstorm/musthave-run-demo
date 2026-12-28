@@ -1,7 +1,8 @@
 // Player session: upsert, referral qualification, pending life grants.
 'use strict';
 
-const { REF_DAILY_CAP, REF_REWARD, BOT_USERNAME, DEFAULT_LIVES, VIP_LIVES, mskDayStart } = require('./meta');
+const { REF_DAILY_CAP, REF_REWARD, BOT_USERNAME, DEFAULT_LIVES, VIP_LIVES, REFILL_HOURS, mskWindowStart, mskNextWindowStart } = require('./meta');
+const adventMod = require('./advent');
 const tgBot = require('./telegram-bot');
 
 function parseRef(raw) {
@@ -17,6 +18,7 @@ function parseRef(raw) {
 }
 
 let allowanceFn = null;
+let adventApiRef = null;
 function createSession(pool, meta, gate) {
   async function upsertPlayer(client, u, vip) {
     const isVip = vip == null ? await meta.isVipUsername(u.username) : !!vip;
@@ -30,7 +32,7 @@ function createSession(pool, meta, gate) {
          photo_url = COALESCE(EXCLUDED.photo_url, players.photo_url),
          is_vip = players.is_vip OR EXCLUDED.is_vip,
          updated_at = now()
-       RETURNING is_vip, banned, (xmax = 0) AS inserted, created_at, invited_by`,
+       RETURNING is_vip, banned, (xmax = 0) AS inserted, created_at, invited_by, active_skin, unlocked_skins, start_shields, vip_until, x2_until`,
       [u.id, u.username, u.first_name, u.last_name, u.photo_url, isVip]
     );
     return r.rows[0];
@@ -56,9 +58,9 @@ function createSession(pool, meta, gate) {
       const d = new Date(playerAt).getTime();
       if (Number.isFinite(d) && d > ts) ts = d;
     }
-    // Everyone's lives refill at 00:00 Moscow time: the day start is always a cutoff.
+    // Everyone's lives refill every 12 hours (00:00 and 12:00 Moscow time).
     {
-      const d = mskDayStart().getTime();
+      const d = mskWindowStart().getTime();
       if (d > ts) ts = d;
     }
     return {
@@ -70,7 +72,7 @@ function createSession(pool, meta, gate) {
 
   function dailyWindow(params, cutoff) {
     // Daily window = since the cutoff (never earlier than the last 00:00 MSK, see livesCutoff).
-    const from = cutoff || mskDayStart();
+    const from = cutoff || mskWindowStart();
     return {
       sql: 'created_at > $' + (params.length + 1) + '::timestamptz',
       params: params.concat([new Date(from).toISOString()]),
@@ -252,11 +254,18 @@ function createSession(pool, meta, gate) {
     const sub = await gate.checkUser(u, { force: !!body.forceSub });
     const subOk = !!(sub.subscribed || sub.bypass || sub.inactive || !sub.required);
     const inviterId = await resolveStartParam(u.id, startParam);
-    const vip = !!(row.is_vip) || (await meta.isVipUsername(u.username));
+    const effNow = adventMod.getEffectiveNow(req, body);
+    const vipTemp = !!(row.vip_until && new Date(row.vip_until).getTime() > effNow.getTime());
+    const vip = !!(row.is_vip) || vipTemp || (await meta.isVipUsername(u.username));
     const cut = await livesCutoff(pool, u.id, vip);
     const invCut = inviterId ? await livesCutoff(pool, inviterId) : null;
     const refLink = await tgBot.referralLink(u.id);
     const botName = await tgBot.getBotUsername();
+    let adventUnclaimed = false;
+    try {
+      const adv = adventApiRef;
+      if (adv) adventUnclaimed = await adv.hasUnclaimedToday(pool, u.id, effNow);
+    } catch (_) {}
 
     // Lives left, computed before a transaction connection is taken: a failure here must never break the session.
     let runsLeft = null;
@@ -309,6 +318,15 @@ function createSession(pool, meta, gate) {
         },
         botUsername: botName,
         maxLives: vip ? VIP_LIVES : DEFAULT_LIVES,
+        refillHours: REFILL_HOURS,
+        nextRefillAt: mskNextWindowStart(effNow).toISOString(),
+        activeSkin: (Array.isArray(row.unlocked_skins) && row.unlocked_skins.includes(row.active_skin)) ? row.active_skin : 'cap',
+        unlockedSkins: Array.isArray(row.unlocked_skins) && row.unlocked_skins.length ? row.unlocked_skins : ['default', 'cap'],
+        startShields: Math.max(0, row.start_shields || 0),
+        vipUntil: (row.vip_until && new Date(row.vip_until).getTime() > effNow.getTime()) ? new Date(row.vip_until).toISOString() : null,
+        x2Until: (row.x2_until && new Date(row.x2_until).getTime() > effNow.getTime()) ? new Date(row.x2_until).toISOString() : null,
+        x2Active: !!(row.x2_until && new Date(row.x2_until).getTime() > effNow.getTime()),
+        adventUnclaimed,
       });
     } catch (e) {
       try { await client.query('ROLLBACK'); } catch (_) {}
@@ -366,6 +384,7 @@ function createSession(pool, meta, gate) {
     grantsLast24h,
     livesCutoff,
     setRunAllowance: (fn) => { allowanceFn = fn; },
+    setAdventApi: (api) => { adventApiRef = api; },
     dailyWindow,
     parseRef,
   };

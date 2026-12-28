@@ -3,8 +3,8 @@
 
   const TOKEN_KEY = 'mh_admin_token_v1';
   const DEFAULTS = [
-    'https://musthave-run-api.netlify.app',
-    'https://br-crimson-fog-bharpzub-api.compute.c-10.eu-central-1.aws.neon.tech'
+    'https://br-restless-snow-bhp63vjs-api.compute.c-10.eu-central-1.aws.neon.tech',
+    'https://br-restless-snow-bhp63vjs-api.compute.c-10.eu-central-1.aws.neon.tech'
   ];
 
   function resolveBases() {
@@ -236,9 +236,16 @@
     get('/api/admin/dashboard').then(function (r) {
       if (!(r.data && r.data.ok)) return;
       const s = r.data.stats || {};
+      const totalMs = Number(s.season_duration_ms || 0);
+      const totalMin = Math.round(totalMs / 60000);
+      const hrs = Math.floor(totalMin / 60);
+      const mins = totalMin % 60;
+      const hoursLabel = hrs > 0 ? (hrs + ' ч ' + mins + ' мин') : (mins + ' мин');
       $('dash-stats').innerHTML = [
         statBox('Игроки', s.players),
         statBox('DAU', s.dau),
+        statBox('Игр за сезон', s.season_runs || 0),
+        statBox('Время за сезон', hoursLabel),
         statBox('Забеги сегодня', s.runs_today),
         statBox('Принято сегодня', s.accepted_today),
         statBox('Средний счёт', Math.round((s.avg_score || 0) * 10) / 10),

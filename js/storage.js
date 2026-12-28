@@ -1,9 +1,9 @@
 // Persistent player state, daily lives w/ 24h reset, VIP whitelist, debug params & mock leaderboard
 window.MH_STORAGE = (function () {
   const STORAGE_KEY = 'musthave_run_v1';
-  const DEFAULT_MAX_LIVES = 5;
+  const DEFAULT_MAX_LIVES = 10;
   const VIP_MAX_LIVES = 100;
-  const RESET_MS = 24 * 60 * 60 * 1000;
+  const RESET_MS = 12 * 60 * 60 * 1000;
 
   // Telegram usernames (no '@'), compared case-insensitively to initDataUnsafe.user.username
   const VIP_USERNAMES = ['pnkmnmr', 'musthave_pinkman', 'ttvwraithh', 'andreisibiriakov', 've1er8'];
@@ -75,6 +75,12 @@ window.MH_STORAGE = (function () {
       bestScore: 0,
       subscribed: false,
       santaHat: true,
+      activeSkin: 'cap',
+      unlockedSkins: ['default', 'cap'],
+      startShields: 0,
+      x2Active: false,
+      x2Until: null,
+      vipUntil: null,
       sound: true,
       music: true,
       gamesPlayed: 0,
@@ -167,8 +173,11 @@ window.MH_STORAGE = (function () {
     if (typeof state.sound !== 'boolean') state.sound = true;
     if (typeof state.music !== 'boolean') state.music = true;
 
-    // Lives refill at 00:00 Moscow time: a lock from an earlier Moscow day is stale and is cleared.
-    if (state.lives <= 0 && (!state.depletedAt || state.depletedAt < mskDayStartMs())) {
+    // Sync legacy santaHat with activeSkin
+    if (!state.activeSkin) state.activeSkin = state.santaHat ? 'cap' : 'default';
+    if (!Array.isArray(state.unlockedSkins) || !state.unlockedSkins.length) state.unlockedSkins = ['default', 'cap'];
+    // Lives refill every 12 hours (00:00 and 12:00 Moscow time).
+    if (state.lives <= 0 && (!state.depletedAt || state.depletedAt < mskWindowStartMs())) {
       state.lives = maxLives;
       state.depletedAt = null;
       state.maxLives = maxLives;
@@ -244,16 +253,20 @@ window.MH_STORAGE = (function () {
     return false;
   }
 
-  // Start of the current Moscow day (UTC+3, no DST), as epoch ms.
-  function mskDayStartMs(now) {
+  // Start of the current 12-hour Moscow window (00:00 or 12:00 MSK, UTC+3, no DST), as epoch ms.
+  function mskWindowStartMs(now) {
     const t = (now || Date.now()) + 3 * 3600 * 1000;
-    return Math.floor(t / 86400000) * 86400000 - 3 * 3600 * 1000;
+    return Math.floor(t / RESET_MS) * RESET_MS - 3 * 3600 * 1000;
   }
 
-  // Milliseconds until the next 00:00 Moscow time, when lives refill.
+  // Milliseconds until the next 12-hour Moscow refill (00:00 or 12:00 MSK).
   function getRemainingResetMs(state) {
     if (state.lives > 0) return 0;
-    return Math.max(0, mskDayStartMs() + 86400000 - Date.now());
+    if (state.freeAt) {
+      const f = Date.parse(state.freeAt);
+      if (Number.isFinite(f) && f > Date.now()) return Math.max(0, f - Date.now());
+    }
+    return Math.max(0, mskWindowStartMs() + RESET_MS - Date.now());
   }
 
   function getLeaderboard(state, user) {

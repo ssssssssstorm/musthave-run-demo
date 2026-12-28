@@ -1109,7 +1109,338 @@ window.MH_SPRITES = (function () {
   const backRight = bakeSprite(CORGI_BACK_RIGHT);
   const frontRight = bakeSprite(CORGI_FRONT_RIGHT);
   const sideRight = bakeSprite(CORGI_SIDE_RIGHT);
+
+// ============================================================
+// NEW YEAR AMBIENT: SANTA IN SLEIGH WITH REINDEER (44x13)
+// ============================================================
+const SANTA_SLEIGH_COLORS = {
+  '.': null,
+  'K': '#140C1C',
+  'R': '#E62E4D',
+  'H': '#A81732',
+  'W': '#FFF9F2',
+  'Y': '#FFD100',
+  'M': '#FF9E1B',
+  'B': '#8C5230',
+  'D': '#5E3219',
+  'L': '#C68652',
+  'G': '#FFE082',
+};
+
+const SANTA_SLEIGH = [
+  '.......KK........................K.K...K.K..',
+  '......KRRK.......................KBK...KBK..',
+  '.....KRRRWK........K.K...K.K......KBBK..KBBK',
+  '....KWWWWWWK.......KBK...KBK......KBBK..KBBK',
+  '.KK..KWWWWK........KBBK..KBBK....KBBBBKKBBR.',
+  'KRRK.KRRRRK.......KBBBBKKBBR....KBBBBBBBBBK.',
+  'KRRRRKRRRRKYYYYYYYKBBBBBBBBKYYYYKBBBBBBBBBK.',
+  'KRRRRRRRRRK.......KBBBBBBBBK....KBBBBBBBBBK.',
+  '.KRRRRRRRRK.......KBBK..KBBK....KBBK...KBBK.',
+  '..KKKKKKKKK.......KBK....KBK....KBK.....KBK.',
+  '.Y.Y.....Y.Y......KK......KK....KK.......KK.',
+  'YYYYYYYYYYYYY...............................',
+  '............YY..............................',
+];
+
+// ============================================================
+// NEW YEAR & DINO CORGI SKINS (Headgear + Pixel-Exact Body Baker)
+// ============================================================
+const SKIN_COLORS = Object.assign({}, SPRITE_COLORS, {
+  'N': '#8B4513', // antler brown
+  'n': '#5C2C0C', // dark antler brown
+  'F': '#146E36', // deep tree green
+  'f': '#0D4A24', // dark pine
+  'C': '#4CE6FF', // cyan ornament
+  'X': '#2A1F33', // dark belt / hat highlight
+  'Z': '#FF7A1A', // carrot nose orange
+});
+
+const SKIN_ANTLERS = [
+  '.K...K.....K...K.',
+  'KNK.KNK...KNK.KNK',
+  '.KNKNK.....KNKNK.',
+  '..KNK.......KNK..',
+  '..KnnK.....KnnK..',
+  '...KK.......KK...',
+];
+
+const SKIN_TREE_STAR = [
+  '....K....',
+  '...KYK...',
+  '.KKYWYKK.',
+  'KYYWYYYK.',
+  '.KKYYYKK.',
+  '..KYKYK..',
+  '..K...K..',
+];
+
+const SKIN_TOP_HAT = [
+  '...KKKKKK...',
+  '..KXKKKKXK..',
+  '..KXKKKKXK..',
+  '..KRRRRRRK..',
+  'KKKKKKKKKKKK',
+  '.KKKKKKKKKK.',
+];
+
+const SKIN_SWEATER_HAT = [
+  '....KKKK....',
+  '...KRRRRK...',
+  '..KRRRRHHKW.',
+  '.KRRRRRHKWW.',
+  '.KWWWWWWKK..',
+  '..KKKKKKK...',
+];
+
+const SKIN_DINO_HOOD_SPIKES = [
+  '....KK.KK.KK....',
+  '...KYYKYYKYYK...',
+  '..KGGGGGGGGGGK..',
+  '.KGGGGGGGGGGGGK.',
+];
+
+function isBodyPose(poseType) {
+  return poseType === 'hero' || poseType === 'run' || poseType === 'jump' || poseType === 'crouch' || poseType === 'slide' || poseType === 'side' || poseType === 'sleep';
+}
+
+// Bake a skinned version of any corgi sprite matrix (preserving crisp 1x1 pixel art!)
+function bakeCorgiSkin(rows, skinKey, poseType) {
+  if (skinKey === 'default' || skinKey === 'cap') return bakeSprite(rows);
+  const h = rows.length;
+  const w = Math.max(...rows.map(r => r.length));
+  // Work on a padded canvas: +6px top for headgear/spikes, +4px left for dino tail, +3px right for carrot/rudolph nose
+  const padL = 4;
+  const padT = 7;
+  const padR = 4;
+  const cw = w + padL + padR;
+  const ch = h + padT;
+  const c = document.createElement('canvas');
+  c.width = cw;
+  c.height = ch;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  // Identify bounding box of non-empty pixels to know torso vs head vs paws
+  let minY = h, maxY = 0, minX = w, maxX = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < rows[y].length; x++) {
+      if (rows[y][x] !== '.') {
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+    }
+  }
+  const bodyH = Math.max(1, maxY - minY + 1);
+  const bodyW = Math.max(1, maxX - minX + 1);
+  // In side/run/hero poses, head is on the right ~44%, torso is left ~58%, paws are bottom 3-4 rows
+  const neckX = poseType === 'hero' ? (minX + Math.floor(bodyW * 0.48))
+              : poseType === 'sleep' ? (minX + Math.floor(bodyW * 0.56))
+              : (minX + Math.floor(bodyW * 0.54));
+  const pawY = maxY - (poseType === 'sleep' ? 1 : 3);
+  const torsoTopY = minY + Math.floor(bodyH * (poseType === 'hero' ? 0.45 : 0.28));
+
+  // Helper to paint a single pixel at sprite coords (x, y)
+  function px(x, y, col) {
+    if (!col) return;
+    ctx.fillStyle = col;
+    ctx.fillRect(x + padL, y + padT, 1, 1);
+  }
+
+  // First pass: draw base sprite with costume torso recoloring
+  for (let y = 0; y < h; y++) {
+    const row = rows[y];
+    for (let x = 0; x < row.length; x++) {
+      const ch0 = row[x];
+      if (ch0 === '.') continue;
+      let col = SKIN_COLORS[ch0];
+      const inTorsoX = isBodyPose(poseType) && x <= neckX && x >= minX + 2;
+      const inTorsoY = y >= torsoTopY && y <= pawY;
+      const isGinger = (ch0 === 'O' || ch0 === 'D' || ch0 === 'L');
+      const isWhiteFur = (ch0 === 'W' || ch0 === 'S');
+
+      if (skinKey === 'santa' && inTorsoX && inTorsoY && (isGinger || (isWhiteFur && y < pawY - 1))) {
+        // Red Santa coat + white fur collar at neck + BLACK BELT with gold buckle on butt/waist (client fix!)
+        if (x >= neckX - 1) {
+          col = '#FFF9F2'; // white fur collar
+        } else if (x === minX + 5 || x === minX + 6) {
+          // Black belt cleanly wrapping the waist/rump!
+          col = (y === Math.floor((torsoTopY + pawY) / 2)) ? '#FFD100' : '#140C1C';
+        } else if (y === pawY) {
+          col = '#FFF9F2'; // white bottom trim
+        } else {
+          col = (ch0 === 'D' || y >= pawY - 1) ? '#A81732' : '#E62E4D';
+        }
+      } else if (skinKey === 'sweater' && inTorsoX && inTorsoY && isGinger && x >= minX + 3) {
+        // Cozy red knitted sweater with white pixel snowflake!
+        const cx = Math.floor((minX + 3 + neckX) / 2);
+        const cy = Math.floor((torsoTopY + pawY) / 2);
+        const dx = Math.abs(x - cx), dy = Math.abs(y - cy);
+        const isFlake = (dx === 0 && dy <= 2) || (dy === 0 && dx <= 2) || (dx === 1 && dy === 1);
+        const isTrim = (x === neckX || y === pawY) && ((x + y) & 1) === 0;
+        if (isFlake || isTrim) col = '#FFF9F2';
+        else col = (ch0 === 'D' || y >= pawY - 1) ? '#A81732' : '#E62E4D';
+      } else if (skinKey === 'tree' && inTorsoX && inTorsoY && (isGinger || (isWhiteFur && y < pawY))) {
+        // Lush green Christmas tree cape with colorful pixel ornaments!
+        const hash = (x * 13 + y * 29) % 19;
+        if (hash === 2) col = '#E62E4D';
+        else if (hash === 7) col = '#FFD100';
+        else if (hash === 12) col = '#4CE6FF';
+        else if (hash === 16) col = '#FF85B3';
+        else col = ((x + y) % 3 === 0) ? '#3ED568' : (y >= pawY - 1 ? '#146E36' : '#1F8F45');
+      } else if (skinKey === 'snowman' && inTorsoX && inTorsoY && isGinger && x >= minX + 3) {
+        // Client fix: white snowman cape/blanket keeping original ginger tail (x < minX+3) & paws!
+        if (x === neckX || x === neckX - 1) {
+          col = (y & 1) ? '#A81732' : '#E62E4D'; // red scarf around neck!
+        } else {
+          col = (ch0 === 'D' || y >= pawY - 1) ? '#DCE4EE' : '#FFF9F2';
+        }
+      } else if (skinKey === 'reindeer' && inTorsoX && inTorsoY && x >= neckX - 1 && x <= neckX) {
+        // Festive red/green reindeer collar around neck
+        col = (y & 1) ? '#3ED568' : '#E62E4D';
+      } else if (skinKey === 'dino' && isBodyPose(poseType)) {
+        // Full green Chrome-Dino onesie covering body + hood over head/ears (keeping cute face!)
+        const isHeadTop = (x > neckX && y <= torsoTopY + 1 && (isGinger || ch0 === 'P'));
+        const isBodyArea = (x <= neckX && y >= torsoTopY - 1 && y <= pawY && (isGinger || (isWhiteFur && y < pawY)));
+        if (isHeadTop || isBodyArea) {
+          col = (ch0 === 'D' || y >= pawY - 1) ? '#1F8F45' : '#3ED568';
+        }
+      }
+      px(x, y, col);
+    }
+  }
+
+  // Second pass: skin-specific crisp pixel details (bell, scarf tail, carrot/rudolph nose, dino tail + yellow spikes, headgear)
+  if (isBodyPose(poseType)) {
+    const snoutX = maxX;
+    const snoutY = Math.floor(minY + bodyH * (poseType === 'hero' ? 0.48 : 0.44));
+    const headCx = Math.floor((neckX + maxX) / 2);
+
+    if (skinKey === 'reindeer') {
+      // Bright red Rudolph nose
+      px(snoutX, snoutY, '#140C1C');
+      px(snoutX + 1, snoutY - 1, '#140C1C');
+      px(snoutX + 1, snoutY, '#E62E4D');
+      px(snoutX + 2, snoutY, '#E62E4D');
+      px(snoutX + 1, snoutY + 1, '#A81732');
+      px(snoutX + 2, snoutY - 1, '#FFF9F2');
+      // Golden jingle bell on collar
+      px(neckX, Math.min(pawY, torsoTopY + 4), '#140C1C');
+      px(neckX + 1, Math.min(pawY, torsoTopY + 4), '#FFD100');
+      px(neckX + 1, Math.min(pawY, torsoTopY + 5), '#FF9E1B');
+      // Branched antlers on head
+      const ant = bakeSprite(SKIN_ANTLERS, SKIN_COLORS);
+      ctx.drawImage(ant, Math.round(headCx - ant.width / 2) + padL, minY - 4 + padT);
+    } else if (skinKey === 'snowman') {
+      // Red scarf dangling end
+      px(neckX - 1, torsoTopY + 4, '#E62E4D');
+      px(neckX - 1, torsoTopY + 5, '#E62E4D');
+      px(neckX - 1, torsoTopY + 6, '#A81732');
+      px(neckX, torsoTopY + 5, '#E62E4D');
+      // Cute orange carrot nose
+      px(snoutX + 1, snoutY, '#FF7A1A');
+      px(snoutX + 2, snoutY, '#FF9E1B');
+      px(snoutX + 1, snoutY + 1, '#140C1C');
+      // Black top hat with red ribbon
+      const hat = bakeSprite(SKIN_TOP_HAT, SKIN_COLORS);
+      ctx.drawImage(hat, Math.round(headCx - hat.width / 2) + padL, minY - 4 + padT);
+    } else if (skinKey === 'tree') {
+      // Glowing golden star on top of head
+      const star = bakeSprite(SKIN_TREE_STAR, SKIN_COLORS);
+      ctx.drawImage(star, Math.round(headCx - star.width / 2) + padL, minY - 5 + padT);
+    } else if (skinKey === 'santa') {
+      // Santa hat on head
+      const hat = bakeSprite(SANTA_HAT, SKIN_COLORS);
+      ctx.drawImage(hat, Math.round(headCx - hat.width / 2) + padL, minY - 4 + padT);
+    } else if (skinKey === 'sweater') {
+      // Cozy red knit beanie on head
+      const hat = bakeSprite(SKIN_SWEATER_HAT, SKIN_COLORS);
+      ctx.drawImage(hat, Math.round(headCx - hat.width / 2) + padL, minY - 4 + padT);
+    } else if (skinKey === 'dino') {
+      // Green pixel dino tail extending left + bright yellow dorsal spikes!
+      const ty = torsoTopY + 2;
+      px(minX - 1, ty, '#140C1C');
+      px(minX - 2, ty, '#140C1C');
+      px(minX - 3, ty + 1, '#140C1C');
+      px(minX - 2, ty + 1, '#3ED568');
+      px(minX - 1, ty + 1, '#3ED568');
+      px(minX - 2, ty + 2, '#1F8F45');
+      px(minX - 1, ty + 2, '#1F8F45');
+      px(minX - 2, ty + 3, '#140C1C');
+      px(minX - 1, ty + 3, '#140C1C');
+      // Yellow dorsal spikes along tail, back, and top of hood
+      const spikePts = [
+        [minX - 1, ty - 1],
+        [minX + 2, torsoTopY - 1],
+        [minX + 5, torsoTopY - 1],
+        [minX + 8, torsoTopY - 1],
+        [headCx - 3, minY - 1],
+        [headCx, minY - 2],
+        [headCx + 3, minY - 1],
+      ];
+      for (const [sx, sy] of spikePts) {
+        px(sx, sy - 1, '#140C1C');
+        px(sx - 1, sy, '#140C1C');
+        px(sx + 1, sy, '#140C1C');
+        px(sx, sy, '#FFD100');
+      }
+    }
+  }
+
+  return c;
+}
+
+function buildSkinSet(skinKey) {
+  const sideR = bakeCorgiSkin(CORGI_SIDE_RIGHT, skinKey, 'side');
+  const frontR = bakeCorgiSkin(CORGI_FRONT_RIGHT, skinKey, 'front');
+  const backR = bakeCorgiSkin(CORGI_BACK_RIGHT, skinKey, 'back');
   return {
+    padL: skinKey === 'default' || skinKey === 'cap' ? 0 : 4,
+    padT: skinKey === 'default' || skinKey === 'cap' ? 0 : 7,
+    hero: bakeCorgiSkin(CORGI_HERO, skinKey, 'hero'),
+    heroWag: bakeCorgiSkin(CORGI_HERO_WAG, skinKey, 'hero'),
+    heroBlink: bakeCorgiSkin(CORGI_HERO_BLINK, skinKey, 'hero'),
+    heroYawn: bakeCorgiSkin(CORGI_HERO_YAWN, skinKey, 'hero'),
+    front: bakeCorgiSkin(CORGI_FRONT, skinKey, 'front'),
+    backA: bakeCorgiSkin(CORGI_BACK_A, skinKey, 'back'),
+    backB: bakeCorgiSkin(CORGI_BACK_B, skinKey, 'back'),
+    backRight: backR,
+    frontRight: frontR,
+    sideRight: sideR,
+    sideLeft: flipSpriteH(sideR),
+    frontLeft: flipSpriteH(frontR),
+    backLeft: flipSpriteH(backR),
+    run: [
+      bakeCorgiSkin(CORGI_RUN_0, skinKey, 'run'),
+      bakeCorgiSkin(CORGI_RUN_1, skinKey, 'run'),
+      bakeCorgiSkin(CORGI_RUN_2, skinKey, 'run'),
+      bakeCorgiSkin(CORGI_RUN_3, skinKey, 'run'),
+      bakeCorgiSkin(CORGI_RUN_4, skinKey, 'run'),
+      bakeCorgiSkin(CORGI_RUN_5, skinKey, 'run'),
+    ],
+    crouch: bakeCorgiSkin(CORGI_CROUCH, skinKey, 'crouch'),
+    jump: bakeCorgiSkin(CORGI_JUMP, skinKey, 'jump'),
+    sleep: bakeCorgiSkin(CORGI_SLEEP, skinKey, 'sleep'),
+    slide: [
+      bakeCorgiSkin(CORGI_SLIDE_A, skinKey, 'slide'),
+      bakeCorgiSkin(CORGI_SLIDE_B, skinKey, 'slide'),
+    ],
+  };
+}
+
+const SKIN_LIST = ['default', 'cap', 'santa', 'reindeer', 'tree', 'snowman', 'sweater', 'dino'];
+const SKIN_CACHE = {};
+function getCorgiSkin(skinKey) {
+  const k = SKIN_LIST.includes(skinKey) ? skinKey : 'default';
+  if (!SKIN_CACHE[k]) SKIN_CACHE[k] = buildSkinSet(k);
+  return SKIN_CACHE[k];
+}
+
+  return {
+    getCorgiSkin,
+    SKIN_LIST,
     corgi: {
       hero: bakeSprite(CORGI_HERO),
       heroWag: bakeSprite(CORGI_HERO_WAG),
@@ -1186,6 +1517,7 @@ window.MH_SPRITES = (function () {
       palmMenuTrunk: bakeSprite(PALM_MENU_TRUNK, { '.': null, 'G': '#471B54' }),
       catRoof: [bakeSprite(CAT_ROOF_A, { '.': null, 'K': '#11051E', 'Y': '#FFD100' }), bakeSprite(CAT_ROOF_B, { '.': null, 'K': '#11051E', 'Y': '#FFD100' })],
       trashCan: bakeSprite(TRASH_CAN),
+      santaSleigh: bakeSprite(SANTA_SLEIGH, SANTA_SLEIGH_COLORS),
     },
   };
 })();

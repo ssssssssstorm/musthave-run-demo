@@ -140,7 +140,10 @@ function createAdmin(pool, meta, gate, sessionApi, helpers) {
         (SELECT COUNT(*)::int FROM referrals WHERE qualified) AS referrals,
         (SELECT COUNT(*)::int FROM players WHERE banned) AS banned,
         (SELECT COUNT(*)::int FROM bot_users) AS bot_users,
-        (SELECT COUNT(*)::int FROM runs WHERE accepted = false) AS rejected
+        (SELECT COUNT(*)::int FROM runs WHERE accepted = false) AS rejected,
+        (SELECT COUNT(*)::int FROM runs WHERE season_id = $1 AND accepted = true) AS season_runs,
+        (SELECT COALESCE(SUM(run_time_ms), 0)::bigint FROM runs WHERE season_id = $1 AND accepted = true) AS season_duration_ms,
+        (SELECT ROUND((COALESCE(SUM(run_time_ms), 0)::numeric / 3600000.0), 2)::float FROM runs WHERE season_id = $1 AND accepted = true) AS season_hours
     `, [season]);
     const days = await pool.query(`
       SELECT to_char(d::date, 'YYYY-MM-DD') AS day,

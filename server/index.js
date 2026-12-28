@@ -132,6 +132,21 @@ CREATE UNIQUE INDEX IF NOT EXISTS held_scores_user_run ON held_scores (tg_id, cl
 const SECRET_KEY = BOT_TOKEN ? crypto.createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest() : null;
 
 function validateInitData(initData) {
+  if (process.env.PREVIEW_MODE === 'true' && typeof initData === 'string' && initData.startsWith('preview:')) {
+    const rawId = initData.slice('preview:'.length).trim();
+    const id = /^\d{1,15}$/.test(rawId) ? Number(rawId) : 999000001;
+    return {
+      ok: true,
+      preview: true,
+      user: {
+        id,
+        username: 'preview_tester',
+        first_name: 'Тестер',
+        last_name: 'NY',
+        photo_url: null,
+      },
+    };
+  }
   if (!SECRET_KEY) return { ok: false, error: 'server_not_configured' };
   if (typeof initData !== 'string' || !initData || initData.length > 4096) return { ok: false, error: 'no_init_data' };
   let params;
@@ -218,7 +233,7 @@ function corsHeaders(req) {
       'Access-Control-Allow-Origin': origin,
       'Vary': 'Origin',
       'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data, X-Admin-Ts, X-Admin-Sig, X-Admin-Session, X-Admin-Action, Authorization',
+      'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data, X-Admin-Ts, X-Admin-Sig, X-Preview-Date, X-Admin-Session, X-Admin-Action, Authorization',
       'Access-Control-Max-Age': '600',
     };
   }
@@ -288,10 +303,33 @@ async function upsertPlayer(client, u) {
        last_name = COALESCE(EXCLUDED.last_name, players.last_name),
        photo_url = COALESCE(EXCLUDED.photo_url, players.photo_url),
        is_vip = players.is_vip OR EXCLUDED.is_vip, updated_at = now()
-     RETURNING is_vip, banned, (xmax = 0) AS inserted`,
+     RETURNING is_vip, banned, vip_until, x2_until, active_skin, unlocked_skins, start_shields, (xmax = 0) AS inserted`,
     [u.id, u.username, u.first_name, u.last_name, u.photo_url, isVip(u.username)]
   );
   return r.rows[0];
+}
+
+async function rankOfTotal(client, tgId, seasonId) {
+  const sid = seasonId || await meta.currentSeason();
+  const r = await client.query(
+    `WITH totals AS (
+       SELECT p.tg_id,
+         (COALESCE((SELECT SUM(r.score) FROM runs r WHERE r.season_id = $1 AND r.tg_id = p.tg_id AND r.accepted = true), 0)
+          + COALESCE((SELECT SUM(g.amount) FROM score_grants g WHERE g.season_id = $1 AND g.tg_id = p.tg_id), 0))::bigint AS total_score,
+         COALESCE((SELECT COUNT(*) FROM runs r WHERE r.season_id = $1 AND r.tg_id = p.tg_id AND r.accepted = true), 0)::int AS runs_count
+       FROM players p
+       WHERE NOT p.banned
+     ), ranked AS (
+       SELECT tg_id, total_score, runs_count,
+              ROW_NUMBER() OVER (ORDER BY total_score DESC, runs_count DESC, tg_id ASC) AS rank
+       FROM totals
+       WHERE total_score > 0
+     )
+     SELECT rank, total_score, runs_count FROM ranked WHERE tg_id = $2`,
+    [sid, tgId]
+  );
+  if (!r.rows.length) return null;
+  return { rank: +r.rows[0].rank, total: Number(r.rows[0].total_score), runsCount: +r.rows[0].runs_count };
 }
 
 async function rankOf(client, tgId, seasonId) {
@@ -372,7 +410,7 @@ async function runAllowance(db, tgId, vipNow, cut) {
   const used = times.length;
   const shown = Math.max(0, base - used);
   // Lives come back at the next 00:00 Moscow time.
-  const freeAt = shown === 0 ? new Date(metaMod.mskDayStart().getTime() + 24 * 3600 * 1000).toISOString() : null;
+  const freeAt = shown === 0 ? metaMod.mskNextWindowStart().toISOString() : null;
   return { allowance, used, left: Math.max(0, allowance - used), shown, freeAt };
 }
 
@@ -396,7 +434,10 @@ async function handleRunStart(req, res) {
     const seasonId = await meta.currentSeason();
     const prow = await upsertPlayer(pool, u);
     if (prow && prow.banned) return send(req, res, 403, { ok: false, error: 'banned' });
-    const vipNow = !!(prow && prow.is_vip) || (await meta.isVipUsername(u.username));
+    const effNow = adventApi.getEffectiveNow(req, body);
+    const vipTemp = !!(prow && prow.vip_until && new Date(prow.vip_until).getTime() > effNow.getTime());
+    const vipNow = !!(prow && prow.is_vip) || vipTemp || (await meta.isVipUsername(u.username));
+    const x2Active = !!(prow && prow.x2_until && new Date(prow.x2_until).getTime() > effNow.getTime());
     const cut = await sessionApi.livesCutoff(pool, u.id, vipNow);
     const maxLives = vipNow ? VIP_LIVES : DEFAULT_LIVES;
     const client = await pool.connect();
@@ -414,9 +455,24 @@ async function handleRunStart(req, res) {
         return send(req, res, 200, { ok: true, allowed: false, left: 0, freeAt: a.freeAt, vip: vipNow, maxLives: maxLives });
       }
       await client.query('INSERT INTO run_starts (tg_id, client_run_id, season_id) VALUES ($1, $2, $3)', [u.id, clientRunId, seasonId]);
+      let startShield = false;
+      let startShieldsLeft = 0;
+      try {
+        const sh = await client.query(
+          'UPDATE players SET start_shields = start_shields - 1 WHERE tg_id = $1 AND start_shields > 0 RETURNING start_shields',
+          [u.id]
+        );
+        if (sh.rows.length) {
+          startShield = true;
+          startShieldsLeft = sh.rows[0].start_shields;
+        }
+      } catch (_) {}
       await client.query('COMMIT');
       // livesLeft = lives shown to the player, counting the one this run uses
-      return send(req, res, 200, { ok: true, allowed: true, left: a.left - 1, livesLeft: Math.max(1, a.shown), vip: vipNow, maxLives: maxLives });
+      return send(req, res, 200, {
+        ok: true, allowed: true, left: a.left - 1, livesLeft: Math.max(1, a.shown),
+        vip: vipNow, maxLives: maxLives, startShield, startShieldsLeft, x2Active,
+      });
     } catch (e) {
       try { await client.query('ROLLBACK'); } catch (_) {}
       throw e;
@@ -468,7 +524,10 @@ async function handleScore(req, res) {
   // Pre-work on the pool (no held transaction connection while another query is needed).
   const prow = await upsertPlayer(pool, u);
   if (prow && prow.banned) return send(req, res, 403, { ok: false, error: 'banned' });
-  const vipNow = !!(prow && prow.is_vip) || (await meta.isVipUsername(u.username));
+  const effNow = adventApi.getEffectiveNow(req, body);
+  const vipTemp = !!(prow && prow.vip_until && new Date(prow.vip_until).getTime() > effNow.getTime());
+  const vipNow = !!(prow && prow.is_vip) || vipTemp || (await meta.isVipUsername(u.username));
+  const x2Active = !!(prow && prow.x2_until && new Date(prow.x2_until).getTime() > effNow.getTime());
   const cut = await sessionApi.livesCutoff(pool, u.id, vipNow);
   const client = await pool.connect();
   try {
@@ -483,7 +542,10 @@ async function handleScore(req, res) {
     }
     // No minimum gap between submits: queued results flushed back-to-back (e.g. after subscribing)
     // are separate finished runs. Duplicates are caught by client_run_id above; floods by the rate limit.
-    const safeScore = intIn(score, 0, 2147483647) ? score : 0;
+    const rawScore = intIn(score, 0, 2147483647) ? score : 0;
+    const x2Applied = !reason && x2Active && rawScore > 0;
+    const safeScore = x2Applied ? Math.min(2147483647, rawScore * 2) : rawScore;
+    if (x2Applied) { rs.x2 = true; rs.rawScore = rawScore; }
     const expectedBonus = (safeScore >= 500 ? 1 : 0) + (safeScore >= 1000 ? 1 : 0) + (safeScore >= 1250 ? 1 : 0);
     const claimedBonus = intIn(rs.bonusLives, 0, 3) ? rs.bonusLives : 0;
     // Extra daily runs equal the bonuses actually earned on accepted 24h runs (plus this run, if it is plausible).
@@ -542,7 +604,7 @@ async function handleScore(req, res) {
       await pool.query('UPDATE run_starts SET submitted_at = now() WHERE tg_id = $1 AND client_run_id = $2 AND submitted_at IS NULL', [u.id, clientRunId]).catch(() => {});
     }
     if (reason) console.log(`[score] rejected user=${u.id} reason=${reason} score=${safeScore} t=${safeTime}`);
-    return send(req, res, 200, { ok: true, accepted: !reason, reason: reason || undefined, isNewBest, best: rk ? rk.best : 0, rank: rk ? rk.rank : null });
+    return send(req, res, 200, { ok: true, accepted: !reason, reason: reason || undefined, isNewBest, best: rk ? rk.best : 0, rank: rk ? rk.rank : null, x2Applied, finalScore: safeScore });
   } catch (e) {
     try { await client.query('ROLLBACK'); } catch (_) {}
     logScoreAttempt(u.id, 500, 'server_error', body, ip);
@@ -557,6 +619,7 @@ async function handleLeaderboard(req, res, url) {
   const ip = clientIp(req);
   if (!rateLimit('ip-lb:' + ip, 900, 900 / 60)) return send(req, res, 429, { ok: false, error: 'rate_limited' });
   const limit = Math.max(1, Math.min(50, parseInt(url.searchParams.get('limit') || '50', 10) || 50));
+  const mode = url.searchParams.get('mode') === 'total' ? 'total' : 'best';
   const initData = req.headers['x-telegram-init-data'];
   let me = null;
   let authError = null;
@@ -565,6 +628,55 @@ async function handleLeaderboard(req, res, url) {
     const auth = validateInitData(String(initData));
     if (auth.ok) meId = auth.user.id;
     else authError = auth.error;
+  }
+  if (mode === 'total') {
+    const top = await pool.query(
+      `WITH totals AS (
+         SELECT p.tg_id, p.username, p.first_name, p.last_name, p.photo_url,
+           (COALESCE((SELECT SUM(r.score) FROM runs r WHERE r.season_id = $1 AND r.tg_id = p.tg_id AND r.accepted = true), 0)
+            + COALESCE((SELECT SUM(g.amount) FROM score_grants g WHERE g.season_id = $1 AND g.tg_id = p.tg_id), 0))::bigint AS total_score,
+           COALESCE((SELECT COUNT(*) FROM runs r WHERE r.season_id = $1 AND r.tg_id = p.tg_id AND r.accepted = true), 0)::int AS runs_count
+         FROM players p
+         WHERE NOT p.banned
+       )
+       SELECT tg_id, username, first_name, last_name, photo_url, total_score, runs_count
+       FROM totals
+       WHERE total_score > 0
+       ORDER BY total_score DESC, runs_count DESC, tg_id ASC
+       LIMIT $2`,
+      [seasonId, limit]
+    );
+    const totalRes = await pool.query(
+      `WITH totals AS (
+         SELECT p.tg_id,
+           (COALESCE((SELECT SUM(r.score) FROM runs r WHERE r.season_id = $1 AND r.tg_id = p.tg_id AND r.accepted = true), 0)
+            + COALESCE((SELECT SUM(g.amount) FROM score_grants g WHERE g.season_id = $1 AND g.tg_id = p.tg_id), 0))::bigint AS total_score
+         FROM players p
+         WHERE NOT p.banned
+       )
+       SELECT COUNT(*)::int AS n FROM totals WHERE total_score > 0`,
+      [seasonId]
+    );
+    const rows = top.rows.map((r, i) => ({
+      rank: i + 1,
+      name: displayName(r),
+      username: r.username || null,
+      firstName: r.first_name || null,
+      photo: r.photo_url || null,
+      score: Number(r.total_score),
+      runsCount: r.runs_count,
+      isMe: meId !== null && String(r.tg_id) === String(meId),
+    }));
+    if (meId !== null) {
+      const rk = await rankOfTotal(pool, meId, seasonId);
+      if (rk) {
+        const p = await pool.query('SELECT username, first_name, last_name, photo_url FROM players WHERE tg_id = $1', [meId]);
+        me = { rank: rk.rank, best: rk.total, totalScore: rk.total, name: displayName(p.rows[0] || {}), inTop: rk.rank <= rows.length, total: totalRes.rows[0].n };
+      } else {
+        me = { rank: null, best: 0, totalScore: 0, inTop: false, total: totalRes.rows[0].n };
+      }
+    }
+    return send(req, res, 200, { ok: true, mode: 'total', season: seasonId, total: totalRes.rows[0].n, top: rows, me, authError: authError || undefined });
   }
   const top = await pool.query(
     `SELECT b.tg_id, b.best_score, p.username, p.first_name, p.last_name, p.photo_url
@@ -612,7 +724,7 @@ function sendOpenCors(req, res, status, body) {
     'X-Content-Type-Options': 'nosniff',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data, X-Admin-Ts, X-Admin-Sig',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data, X-Admin-Ts, X-Admin-Sig, X-Preview-Date',
   });
   res.end(data);
 }
@@ -666,6 +778,8 @@ const meta = metaMod.createMeta(pool);
 const gate = require('./gate').createGate(pool, meta);
 const sessionApi = require('./session').createSession(pool, meta, gate);
 if (sessionApi && typeof sessionApi.setRunAllowance === 'function') sessionApi.setRunAllowance((db, id, vip, cut) => runAllowance(db, id, vip, cut));
+const adventApi = require('./advent').createAdvent({ pool, meta, validateInitData, readJson, send, rateLimit, upsertPlayer: sessionApi.upsertPlayer });
+if (sessionApi && typeof sessionApi.setAdventApi === 'function') sessionApi.setAdventApi(adventApi);
 let adminApi = null;
 function getAdminApi() {
   if (!adminApi) {
@@ -714,7 +828,7 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(204, {
           'Access-Control-Allow-Origin': '*',
           'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data, X-Admin-Ts, X-Admin-Sig',
+          'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data, X-Admin-Ts, X-Admin-Sig, X-Preview-Date',
           'Access-Control-Max-Age': '600',
         });
       } else {
@@ -745,6 +859,12 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/score' && req.method === 'POST') return await handleScore(req, res);
     if (url.pathname === '/api/run/start' && req.method === 'POST') return await handleRunStart(req, res);
     if (url.pathname === '/api/leaderboard' && req.method === 'GET') return await handleLeaderboard(req, res, url);
+    if (url.pathname === '/api/advent' && req.method === 'GET') return await adventApi.handleAdventGet(req, res);
+    if (url.pathname === '/api/advent/claim' && req.method === 'POST') return await adventApi.handleAdventClaim(req, res);
+    if (url.pathname === '/api/skin' && req.method === 'POST') return await adventApi.handleSkinSet(req, res);
+    if (url.pathname === '/api/advent/reset' && req.method === 'POST') return await adventApi.handlePreviewAction(req, res, 'reset');
+    if (url.pathname === '/api/preview/unlock-skins' && req.method === 'POST') return await adventApi.handlePreviewAction(req, res, 'unlock-skins');
+    if (url.pathname === '/api/preview/add-lives' && req.method === 'POST') return await adventApi.handlePreviewAction(req, res, 'add-lives');
     if (url.pathname === '/api/clientlog' && req.method === 'POST') return await handleClientLog(req, res);
     if (url.pathname === '/api/clientlog' && req.method === 'GET') return await handleClientLogList(req, res, url);
     const tgBot = require('./telegram-bot');

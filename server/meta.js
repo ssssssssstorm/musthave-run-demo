@@ -3,8 +3,9 @@
 
 const SEED_VIPS = ['pnkmnmr', 'musthave_pinkman', 'ttvwraithh', 'andreisibiriakov', 've1er8'];
 const ADMIN_USERNAMES = ['ttvwraithh', 'pnkmnmr', 'pnkmnmrp', 'musthave_pinkman'];
-const DEFAULT_LIVES = 5;
+const DEFAULT_LIVES = 10;
 const VIP_LIVES = 100;
+const REFILL_HOURS = 12;
 const REF_DAILY_CAP = 100; // referral lives per inviter per day (10 friends x 10 lives)
 const REF_REWARD = 10; // lives per qualified invited friend
 const SUB_CACHE_MS = 10 * 60 * 1000;
@@ -14,6 +15,9 @@ const CHANNEL = {
   chatId: '@musthavetobacco',
 };
 const BOT_USERNAME = 'musthave_run_bot'; // fallback if getMe is unavailable
+
+const NY_SKINS = ['santa', 'reindeer', 'tree', 'snowman', 'sweater'];
+const VALID_SKINS = ['default', 'cap', 'santa', 'reindeer', 'tree', 'snowman', 'sweater', 'dino'];
 
 const SCHEMA_EXTRA = `
 CREATE TABLE IF NOT EXISTS settings (
@@ -25,6 +29,11 @@ INSERT INTO settings (key, value) VALUES ('gate_enabled', 'true') ON CONFLICT (k
 INSERT INTO settings (key, value) VALUES ('current_season', '1') ON CONFLICT (key) DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('reset_epoch', '0') ON CONFLICT (key) DO NOTHING;
 ALTER TABLE players ADD COLUMN IF NOT EXISTS lives_reset_at TIMESTAMPTZ;
+ALTER TABLE players ADD COLUMN IF NOT EXISTS active_skin TEXT NOT NULL DEFAULT 'cap';
+ALTER TABLE players ADD COLUMN IF NOT EXISTS unlocked_skins TEXT[] NOT NULL DEFAULT ARRAY['default','cap'];
+ALTER TABLE players ADD COLUMN IF NOT EXISTS start_shields INT NOT NULL DEFAULT 0;
+ALTER TABLE players ADD COLUMN IF NOT EXISTS vip_until TIMESTAMPTZ;
+ALTER TABLE players ADD COLUMN IF NOT EXISTS x2_until TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS vip_usernames (
   username TEXT PRIMARY KEY,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -56,6 +65,24 @@ CREATE TABLE IF NOT EXISTS life_grants (
   meta JSONB
 );
 CREATE INDEX IF NOT EXISTS life_grants_user ON life_grants (tg_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS advent_claims (
+  tg_id BIGINT NOT NULL REFERENCES players(tg_id) ON DELETE CASCADE,
+  day_date TEXT NOT NULL,
+  reward_type TEXT NOT NULL,
+  reward_detail JSONB,
+  claimed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (tg_id, day_date)
+);
+CREATE TABLE IF NOT EXISTS score_grants (
+  id BIGSERIAL PRIMARY KEY,
+  season_id INT NOT NULL,
+  tg_id BIGINT NOT NULL REFERENCES players(tg_id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  amount INT NOT NULL,
+  meta JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS score_grants_season_user ON score_grants (season_id, tg_id);
 CREATE TABLE IF NOT EXISTS bot_users (
   tg_id BIGINT PRIMARY KEY,
   chat_id BIGINT NOT NULL,
@@ -97,11 +124,44 @@ function mskDayStart(now) {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - 3 * 3600 * 1000);
 }
 
+// Start of the current 12-hour Moscow window (00:00 or 12:00 MSK) as a Date.
+function mskWindowStart(now) {
+  const t = (now ? new Date(now).getTime() : Date.now()) + 3 * 3600 * 1000;
+  const d = new Date(t);
+  const half = d.getUTCHours() >= 12 ? 12 : 0;
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), half) - 3 * 3600 * 1000);
+}
+
+// Start of the next 12-hour Moscow window (next 00:00 or 12:00 MSK) as a Date.
+function mskNextWindowStart(now) {
+  return new Date(mskWindowStart(now).getTime() + REFILL_HOURS * 3600 * 1000);
+}
+
+// Current date string 'YYYY-MM-DD' in Moscow time (UTC+3).
+function mskDateStr(now) {
+  const t = (now ? new Date(now).getTime() : Date.now()) + 3 * 3600 * 1000;
+  const d = new Date(t);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return y + '-' + m + '-' + day;
+}
+
+// End of a given MSK calendar date 'YYYY-MM-DD' (= next day 00:00 MSK) as a Date.
+function mskDayEnd(dateStr) {
+  const parts = String(dateStr || '').split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) {
+    return new Date(mskDayStart().getTime() + 24 * 3600 * 1000);
+  }
+  return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + 1) - 3 * 3600 * 1000);
+}
+
 function normUser(raw) {
   return String(raw || '').trim().replace(/^@+/, '').toLowerCase();
 }
 
 function isAdminUsername(username) {
+  if (process.env.PREVIEW_MODE === 'true' && normUser(username) === 'preview_tester') return true;
   return ADMIN_USERNAMES.indexOf(normUser(username)) !== -1;
 }
 
@@ -132,6 +192,7 @@ function createMeta(pool) {
     if (!user) return false;
     if (await isVipUsername(user.username)) return true;
     if (user.is_vip || user.isVip) return true;
+    if (user.vip_until && new Date(user.vip_until).getTime() > Date.now()) return true;
     return false;
   }
 
@@ -206,14 +267,21 @@ module.exports = {
   ADMIN_USERNAMES,
   DEFAULT_LIVES,
   VIP_LIVES,
+  REFILL_HOURS,
   REF_DAILY_CAP,
   REF_REWARD,
   SUB_CACHE_MS,
   CHANNEL,
   BOT_USERNAME,
+  NY_SKINS,
+  VALID_SKINS,
   SCHEMA_EXTRA,
   normUser,
   mskDayStart,
+  mskWindowStart,
+  mskNextWindowStart,
+  mskDateStr,
+  mskDayEnd,
   isAdminUsername,
   createMeta,
 };
