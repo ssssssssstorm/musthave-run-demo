@@ -2535,26 +2535,26 @@
     if (e.code === 'ArrowDown' || e.code === 'KeyS') WORLD.duckKey = false;
   });
   function setPaused(val) {
-    if (val && mode !== 'play') return;
+    if (val && mode !== 'playing') return;
     paused = !!val;
     if (screenPause) screenPause.classList.toggle('hidden', !paused);
     if (paused && pauseScoreEl) pauseScoreEl.textContent = String(WORLD.score || 0);
     if (!paused) lastTs = performance.now();
   }
   window.addEventListener('keydown', (e) => {
-    if ((e.code === 'KeyP' || e.code === 'Escape') && mode === 'play') {
+    if ((e.code === 'KeyP' || e.code === 'Escape') && mode === 'playing') {
       e.preventDefault();
       MH_AUDIO.click();
       setPaused(!paused);
     }
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && mode === 'play' && !paused) setPaused(true);
+    if (document.hidden && mode === 'playing' && !paused) setPaused(true);
   });
   window.addEventListener('blur', () => {
     WORLD.duckKey = false;
     WORLD.duckTouch = false;
-    if (mode === 'play' && !paused) setPaused(true);
+    if (mode === 'playing' && !paused) setPaused(true);
   });
 
   // ============================================================
@@ -2797,7 +2797,7 @@
   });
 
   if (btnHudPause) btnHudPause.addEventListener('click', () => {
-    if (mode !== 'play') return;
+    if (mode !== 'playing') return;
     MH_AUDIO.click();
     setPaused(!paused);
   });
