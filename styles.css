@@ -1498,3 +1498,9 @@ html, body {
 .preview-btn:active {
   background: #FF4A8D;
 }
+
+.preview-panel.hidden,
+.preview-toolbar.hidden,
+.advent-banner.hidden {
+  display: none !important;
+}

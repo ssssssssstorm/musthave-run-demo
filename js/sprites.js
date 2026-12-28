@@ -1319,13 +1319,14 @@ function bakeCorgiSkin(rows, skinKey, poseType) {
     const headCx = Math.floor((neckX + maxX) / 2);
 
     if (skinKey === 'reindeer') {
-      // Bright red Rudolph nose
-      px(snoutX, snoutY, '#140C1C');
-      px(snoutX + 1, snoutY - 1, '#140C1C');
-      px(snoutX + 1, snoutY, '#E62E4D');
-      px(snoutX + 2, snoutY, '#E62E4D');
-      px(snoutX + 1, snoutY + 1, '#A81732');
-      px(snoutX + 2, snoutY - 1, '#FFF9F2');
+      // Bright red Rudolph nose (centered on front-facing hero nose, or on snout tip in side/run poses)
+      const nx = poseType === 'hero' ? (headCx - 1) : (snoutX + 1);
+      const ny = poseType === 'hero' ? (minY + 9) : snoutY;
+      px(nx, ny, '#E62E4D');
+      px(nx + 1, ny, '#E62E4D');
+      px(nx, ny + 1, '#A81732');
+      px(nx + 1, ny + 1, '#E62E4D');
+      px(nx + 1, ny, '#FFF9F2');
       // Golden jingle bell on collar
       px(neckX, Math.min(pawY, torsoTopY + 4), '#140C1C');
       px(neckX + 1, Math.min(pawY, torsoTopY + 4), '#FFD100');
@@ -1339,10 +1340,13 @@ function bakeCorgiSkin(rows, skinKey, poseType) {
       px(neckX - 1, torsoTopY + 5, '#E62E4D');
       px(neckX - 1, torsoTopY + 6, '#A81732');
       px(neckX, torsoTopY + 5, '#E62E4D');
-      // Cute orange carrot nose
-      px(snoutX + 1, snoutY, '#FF7A1A');
-      px(snoutX + 2, snoutY, '#FF9E1B');
-      px(snoutX + 1, snoutY + 1, '#140C1C');
+      // Cute orange carrot nose (on hero's nose pointing slightly right, or on side snout)
+      const cxN = poseType === 'hero' ? headCx : (snoutX + 1);
+      const cyN = poseType === 'hero' ? (minY + 9) : snoutY;
+      px(cxN, cyN, '#FF7A1A');
+      px(cxN + 1, cyN, '#FF9E1B');
+      px(cxN + 2, cyN, '#FF7A1A');
+      px(cxN, cyN + 1, '#D46212');
       // Black top hat with red ribbon
       const hat = bakeSprite(SKIN_TOP_HAT, SKIN_COLORS);
       ctx.drawImage(hat, Math.round(headCx - hat.width / 2) + padL, minY - 4 + padT);
@@ -1370,21 +1374,28 @@ function bakeCorgiSkin(rows, skinKey, poseType) {
       px(minX - 1, ty + 2, '#1F8F45');
       px(minX - 2, ty + 3, '#140C1C');
       px(minX - 1, ty + 3, '#140C1C');
-      // Yellow dorsal spikes along tail, back, and top of hood
+      // Fill green dino hood across top of head so it reads as a cozy onesie hood
+      for (let hx = headCx - 4; hx <= headCx + 4; hx++) {
+        px(hx, minY, '#140C1C');
+        px(hx, minY + 1, '#3ED568');
+        px(hx, minY + 2, '#3ED568');
+      }
+      // Chunky yellow dorsal spikes along tail, back, and top of hood
       const spikePts = [
         [minX - 1, ty - 1],
         [minX + 2, torsoTopY - 1],
         [minX + 5, torsoTopY - 1],
         [minX + 8, torsoTopY - 1],
         [headCx - 3, minY - 1],
-        [headCx, minY - 2],
+        [headCx, minY - 1],
         [headCx + 3, minY - 1],
       ];
       for (const [sx, sy] of spikePts) {
-        px(sx, sy - 1, '#140C1C');
-        px(sx - 1, sy, '#140C1C');
-        px(sx + 1, sy, '#140C1C');
-        px(sx, sy, '#FFD100');
+        px(sx, sy - 2, '#140C1C');
+        px(sx - 1, sy - 1, '#140C1C');
+        px(sx + 1, sy - 1, '#140C1C');
+        px(sx, sy - 1, '#FFD100');
+        px(sx, sy, '#FF9E1B');
       }
     }
   }
