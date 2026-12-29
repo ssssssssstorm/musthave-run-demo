@@ -981,6 +981,23 @@
   const MID_FLICKER_WINDOWS = [];
   const MID_NEON_SIGNS = [];
 
+  const MID_BUILDINGS = [
+    { x: 0, w: 22, h: 24, roof: 'notch', waterTower: true, winWide: true },
+    { x: 24, w: 18, h: 36, roof: 'step', spire: true },
+    { x: 44, w: 28, h: 22, roof: 'notch', neon: 'MH', winWide: true },
+    { x: 74, w: 20, h: 44, roof: 'gable', spire: true },
+    { x: 96, w: 18, h: 18, roof: 'slant', ac: true },
+    { x: 116, w: 28, h: 30, roof: 'step', hotelStrip: true, winWide: true },
+    { x: 146, w: 20, h: 48, roof: 'step', spire: true },
+    { x: 168, w: 24, h: 24, roof: 'notch', waterTower: true, winWide: true },
+    { x: 194, w: 22, h: 34, roof: 'slant', ac: true },
+    { x: 218, w: 22, h: 20, roof: 'notch', neon: 'PALM', winWide: true },
+    { x: 242, w: 24, h: 40, roof: 'gable', spire: true },
+    { x: 268, w: 22, h: 26, roof: 'step', ac: true, winWide: true },
+    { x: 292, w: 24, h: 32, roof: 'slant', waterTower: true },
+    { x: 318, w: 20, h: 22, roof: 'notch' },
+  ];
+
   const midSkylineCanvas = (function buildMidSkyline() {
     const c = document.createElement('canvas');
     c.width = MID_SKY_W;
@@ -996,22 +1013,7 @@
       winB: '#FFE082',
       winOff: '#4E1B4B',
     };
-    const buildings = [
-      { x: 0, w: 22, h: 24, roof: 'notch', waterTower: true, winWide: true },
-      { x: 24, w: 18, h: 36, roof: 'step', spire: true },
-      { x: 44, w: 28, h: 22, roof: 'notch', neon: 'MH', winWide: true },
-      { x: 74, w: 20, h: 44, roof: 'gable', spire: true },
-      { x: 96, w: 18, h: 18, roof: 'slant', ac: true },
-      { x: 116, w: 28, h: 30, roof: 'step', hotelStrip: true, winWide: true },
-      { x: 146, w: 20, h: 48, roof: 'step', spire: true },
-      { x: 168, w: 24, h: 24, roof: 'notch', waterTower: true, winWide: true },
-      { x: 194, w: 22, h: 34, roof: 'slant', ac: true },
-      { x: 218, w: 22, h: 20, roof: 'notch', neon: 'PALM', winWide: true },
-      { x: 242, w: 24, h: 40, roof: 'gable', spire: true },
-      { x: 268, w: 22, h: 26, roof: 'step', ac: true, winWide: true },
-      { x: 292, w: 24, h: 32, roof: 'slant', waterTower: true },
-      { x: 318, w: 20, h: 22, roof: 'notch' },
-    ];
+    const buildings = MID_BUILDINGS;
     for (const b of buildings) {
       const top = 68 - b.h;
       drawPixelBuilding(sctx, b.x, 68, b.w, b.h, b, pal, {
@@ -4489,9 +4491,17 @@
     // New Year garlands and Christmas trees in the scrolling midground
     const decorX = Math.round(WORLD.scrollSkyline);
     for (let tx = -decorX; tx < W; tx += MID_SKY_W) {
-      drawPixelGarland(tx + 8, tx + 70, midY + 18, 0.2);
-      drawPixelGarland(tx + 150, tx + 230, midY + 14, 1.4);
-      drawPixelGarland(tx + 250, tx + 326, midY + 20, 2.6);
+      MID_BUILDINGS.forEach((b, i) => {
+        // Hang every garland on one building facade, with both ends attached to its walls.
+        // Skip a few facades so some windows stay uncovered.
+        if (i % 4 === 3) return;
+        if (tx + b.x + b.w < 0 || tx + b.x >= W) return;
+        const x0 = tx + b.x + 1;
+        const x1 = tx + b.x + b.w - 2;
+        // The BAR neon sign occupies the upper part of this facade.
+        const y = GROUND_Y - b.h + (b.neon === 'PALM' ? 11 : 4);
+        drawFacadeGarland(x0, x1, y, i * 0.73);
+      });
       drawChristmasTree(tx + 78, GROUND_Y - 1, 1);
       drawChristmasTree(tx + 236, GROUND_Y - 1, 1);
     }
@@ -4516,14 +4526,6 @@
     }
 
     drawSoftGround();
-    // Snowy frost along the curb, kept thin so obstacles stay readable
-    ctx.fillStyle = 'rgba(234, 246, 255, 0.78)';
-    for (let x = 0; x < W; x += 3) {
-      const hgt = (x % 9 === 0) ? 2 : 1;
-      ctx.fillRect(x, GROUND_Y, 2, hgt);
-    }
-    ctx.fillStyle = 'rgba(197, 228, 255, 0.55)';
-    for (let x = 1; x < W; x += 7) ctx.fillRect(x, GROUND_Y + 2, 3, 1);
   }
 
   function drawCoalSmoke(x, y) {
@@ -5053,6 +5055,36 @@
       ctx.fillRect(x, y + sag + 1, 2, 2);
       i++;
     }
+  }
+
+  function drawFacadeGarland(x0, x1, y, phase) {
+    const colors = ['#FFD100', '#FF4A8D', '#4CE6FF', '#47E68A'];
+    const span = x1 - x0;
+    if (span <= 0) return;
+    const wireY = (x) => {
+      const t = (x - x0) / span;
+      return Math.round(y + 3 * 4 * t * (1 - t));
+    };
+    ctx.fillStyle = '#21102F';
+    let prev = wireY(x0);
+    for (let x = x0; x <= x1; x++) {
+      const wy = wireY(x);
+      const top = Math.min(prev, wy);
+      const bottom = Math.max(prev, wy);
+      ctx.fillRect(x, top, 1, bottom - top + 1);
+      prev = wy;
+    }
+    let i = 0;
+    for (let x = x0 + 2; x <= x1 - 2; x += 3) {
+      const on = Math.sin(WORLD.time * 5 + phase + i) > -0.35;
+      ctx.fillStyle = on ? colors[i % colors.length] : '#6B3A66';
+      ctx.fillRect(x, wireY(x) + 1, 1, 2);
+      i++;
+    }
+    // Mounting points on the facade walls.
+    ctx.fillStyle = '#FFF4D6';
+    ctx.fillRect(x0, y, 1, 1);
+    ctx.fillRect(x1, y, 1, 1);
   }
 
   function drawChristmasTree(x, baseY, scale) {
