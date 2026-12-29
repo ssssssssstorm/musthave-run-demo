@@ -2909,13 +2909,22 @@
     });
   }
 
+  const ADVENT_SWAPPED_DISPLAY = {
+    '2026-12-31': { title: 'Скин Санты', icon: 'skin_santa' },
+    '2027-01-04': { title: 'Случайный скин', icon: 'skin_ny' },
+    '2027-01-05': { title: '+5 жизней', icon: 'lives' },
+    '2027-01-07': { title: 'VIP на 12 часов', icon: 'vip' },
+  };
+
   function renderAdventGrid(data) {
     if (!adventGrid) return;
     adventGrid.innerHTML = '';
     if (adventSubtitle && data.today) {
       adventSubtitle.textContent = '30 ДЕК — 10 ЯНВ • СЕГОДНЯ: ' + data.today.split('-').reverse().join('.');
     }
-    const days = (data && data.days) || [];
+    const days = ((data && data.days) || []).map((d) =>
+      ADVENT_SWAPPED_DISPLAY[d.date] ? Object.assign({}, d, ADVENT_SWAPPED_DISPLAY[d.date]) : d
+    );
     days.forEach((d) => {
       const cell = document.createElement('button');
       cell.type = 'button';
@@ -4810,6 +4819,9 @@
       const pose = getIntroPose(WORLD.introTime);
       const poseRows = pose === 'crouch' ? 14 : pose === 'sideRight' || pose === 'sideLeft' ? 17 : pose.startsWith('back') || pose.startsWith('front') ? 21 : 18;
       drawCorgiPose(ctx, pose, WORLD.corgi.x, GROUND_Y - poseRows, PLAY_SCALE);
+      if (WORLD.shield) {
+        drawPixelRing(WORLD.corgi.x + 15, WORLD.corgi.y + 9, 18, 13, ['#8FF5EA', '#FFF9F2', '#8FF5EA', '#FFC2D4'], WORLD.introTime * 14);
+      }
 
       if (WORLD.introTime < 0.62) {
         drawPixelText(ctx, 'ХМ..?', WORLD.corgi.x + 12, GROUND_Y - 36, 8, '#FFF9F2', {

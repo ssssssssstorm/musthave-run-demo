@@ -1195,7 +1195,7 @@ const ADV_ICON_SHIELD = [
   '................',
 ];
 
-const ADV_ICON_SKIN_NY = [
+const ADV_ICON_SKIN_SANTA = [
   '......KKKK......',
   '....KKEEEEKK....',
   '...KEEEEEEEDKW..',
@@ -1211,6 +1211,25 @@ const ADV_ICON_SKIN_NY = [
   '....KWWWWWWK....',
   '.....KKKKKK.....',
   '................',
+  '................',
+];
+
+const ADV_ICON_SKIN_NY = [
+  '................',
+  '...KKK....KKK...',
+  '..KGGGK..KGGGK..',
+  '..KGGGGKKGGGGK..',
+  '...KKGGYYGGKK...',
+  '.KKKKKKYYKKKKKK.',
+  '.KPPPPPYYPPPPPK.',
+  '.KPPPPPYYPPPPPK.',
+  '.KKKKKKYYKKKKKK.',
+  '..KPPPPYYPPPVK..',
+  '..KPPPPYYPPPVK..',
+  '..KPPPPYYPPPVK..',
+  '..KPPPPYYPPPVK..',
+  '..KVVVVYYVVVVK..',
+  '..KKKKKKKKKKKK..',
   '................',
 ];
 
@@ -1960,6 +1979,7 @@ function getCorgiSkin(skinKey) {
 
 const ADVENT_ICONS = {
   shield: bakeSprite(ADV_ICON_SHIELD, ADV_ICON_COLORS),
+  skin_santa: bakeSprite(ADV_ICON_SKIN_SANTA, ADV_ICON_COLORS),
   skin_ny: bakeSprite(ADV_ICON_SKIN_NY, ADV_ICON_COLORS),
   skin_dino: bakeSprite(ADV_ICON_SKIN_DINO, ADV_ICON_COLORS),
   score: bakeSprite(ADV_ICON_SCORE, ADV_ICON_COLORS),

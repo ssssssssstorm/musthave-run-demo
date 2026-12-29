@@ -16,14 +16,14 @@ const SKIN_LABELS = {
 
 const ADVENT_DAYS = [
   { date: '2026-12-30', dayNum: 1, label: '30 ДЕК', type: 'shield', amount: 1, title: 'Щит на 1 игру', desc: 'Защита со старта на следующую игру', icon: 'shield' },
-  { date: '2026-12-31', dayNum: 2, label: '31 ДЕК', type: 'ny_skin', title: 'Новогодний скин', desc: 'Случайный праздничный костюм Коржика!', icon: 'skin_ny' },
+  { date: '2026-12-31', dayNum: 2, label: '31 ДЕК', type: 'skin', skin: 'santa', title: 'Скин Санты', desc: 'Новогодний костюм Санты для Коржика', icon: 'skin_santa' },
   { date: '2027-01-01', dayNum: 3, label: '1 ЯНВ', type: 'score', amount: 10000, title: '+10 000 очков', desc: 'Бонус к общему зачёту сезона', icon: 'score' },
   { date: '2027-01-02', dayNum: 4, label: '2 ЯНВ', type: 'lives', amount: 10, title: '+10 жизней', desc: 'Дополнительные попытки на забеги', icon: 'lives' },
   { date: '2027-01-03', dayNum: 5, label: '3 ЯНВ', type: 'score', amount: 10000, title: '+10 000 очков', desc: 'Бонус к общему зачёту сезона', icon: 'score' },
-  { date: '2027-01-04', dayNum: 6, label: '4 ЯНВ', type: 'skin', skin: 'dino', title: 'Скин Динозавра', desc: 'Пиксельный костюм Дино для Коржика', icon: 'skin_dino' },
-  { date: '2027-01-05', dayNum: 7, label: '5 ЯНВ', type: 'vip', hours: 12, title: 'VIP на 12 часов', desc: '100 жизней на 12 часов', icon: 'vip' },
+  { date: '2027-01-04', dayNum: 6, label: '4 ЯНВ', type: 'ny_skin', skins: ['reindeer', 'tree', 'snowman', 'sweater', 'dino'], title: 'Случайный скин', desc: 'Случайный праздничный костюм Коржика!', icon: 'skin_ny' },
+  { date: '2027-01-05', dayNum: 7, label: '5 ЯНВ', type: 'lives', amount: 5, title: '+5 жизней', desc: 'Дополнительные попытки на забеги', icon: 'lives' },
   { date: '2027-01-06', dayNum: 8, label: '6 ЯНВ', type: 'x2', title: 'Множитель x2', desc: 'Двойные очки за каждую игру 6 января!', icon: 'x2' },
-  { date: '2027-01-07', dayNum: 9, label: '7 ЯНВ', type: 'lives', amount: 5, title: '+5 жизней', desc: 'Дополнительные попытки на забеги', icon: 'lives' },
+  { date: '2027-01-07', dayNum: 9, label: '7 ЯНВ', type: 'vip', hours: 12, title: 'VIP на 12 часов', desc: '100 жизней на 12 часов', icon: 'vip' },
   { date: '2027-01-08', dayNum: 10, label: '8 ЯНВ', type: 'shield', amount: 3, title: 'Щит на 3 игры', desc: 'Защита со старта на первые 3 игры', icon: 'shield' },
   { date: '2027-01-09', dayNum: 11, label: '9 ЯНВ', type: 'score', amount: 30000, title: '+30 000 очков', desc: 'Крупный бонус к общему зачёту', icon: 'score' },
   { date: '2027-01-10', dayNum: 12, label: '10 ЯНВ', type: 'mystery', title: 'Бокс-сюрприз', desc: 'Случайный подарок из прошлых дней!', icon: 'mystery' },
@@ -141,7 +141,7 @@ function createAdvent({ pool, meta, validateInitData, readJson, send, rateLimit,
 
     if (dayDef.type === 'mystery') {
       fromMystery = true;
-      const unownedNy = metaMod.NY_SKINS.filter((s) => !unlocked.includes(s));
+      const unownedNy = ['santa', 'reindeer', 'tree', 'snowman', 'sweater', 'dino'].filter((s) => !unlocked.includes(s));
       const poolRewards = [
         { type: 'score', amount: 10000, title: '+10 000 очков', icon: 'score' },
         { type: 'lives', amount: 10, title: '+10 жизней', icon: 'lives' },
@@ -151,10 +151,8 @@ function createAdvent({ pool, meta, validateInitData, readJson, send, rateLimit,
       ];
       if (unownedNy.length) {
         const chosen = pickRandom(unownedNy);
-        poolRewards.push({ type: 'skin', skin: chosen, title: 'Скин: ' + (SKIN_LABELS[chosen] || chosen), icon: 'skin_ny' });
-      }
-      if (!unlocked.includes('dino')) {
-        poolRewards.push({ type: 'skin', skin: 'dino', title: 'Скин: Динозавр', icon: 'skin_dino' });
+        const icon = chosen === 'santa' ? 'skin_santa' : chosen === 'dino' ? 'skin_dino' : 'skin_ny';
+        poolRewards.push({ type: 'skin', skin: chosen, title: 'Скин: ' + (SKIN_LABELS[chosen] || chosen), icon });
       }
       spec = pickRandom(poolRewards);
     }
@@ -170,10 +168,11 @@ function createAdvent({ pool, meta, validateInitData, readJson, send, rateLimit,
       const amt = spec.amount || 1;
       await client.query('UPDATE players SET start_shields = COALESCE(start_shields, 0) + $2 WHERE tg_id = $1', [tgId, amt]);
       detail.amount = amt;
-      detail.message = amt === 1 ? 'Щит на старт следующей игры активирован!' : ('Получено щитов со старта: ' + amt + ' игры!');
+      detail.message = amt === 1 ? 'Щит получен: он защитит Коржика в следующей игре.' : ('Щиты получены: защитят Коржика в следующих ' + amt + ' играх.');
     } else if (spec.type === 'ny_skin') {
-      const unowned = metaMod.NY_SKINS.filter((s) => !unlocked.includes(s));
-      const chosen = pickRandom(unowned.length ? unowned : metaMod.NY_SKINS);
+      const skinPool = spec.skins || metaMod.NY_SKINS;
+      const unowned = skinPool.filter((s) => !unlocked.includes(s));
+      const chosen = pickRandom(unowned.length ? unowned : skinPool);
       if (!unlocked.includes(chosen)) unlocked.push(chosen);
       await client.query('UPDATE players SET unlocked_skins = $2, active_skin = $3 WHERE tg_id = $1', [tgId, unlocked, chosen]);
       detail.skin = chosen;
@@ -314,6 +313,7 @@ function createAdvent({ pool, meta, validateInitData, readJson, send, rateLimit,
     if (action === 'reset') {
       await pool.query('DELETE FROM advent_claims WHERE tg_id = $1', [u.id]);
       await pool.query('DELETE FROM score_grants WHERE tg_id = $1 AND kind = $2', [u.id, 'advent']);
+      await pool.query('DELETE FROM life_grants WHERE tg_id = $1 AND kind = $2', [u.id, 'advent']);
       await pool.query(
         "UPDATE players SET start_shields = 0, vip_until = NULL, x2_until = NULL, active_skin = 'cap', unlocked_skins = ARRAY['default','cap'] WHERE tg_id = $1",
         [u.id]
