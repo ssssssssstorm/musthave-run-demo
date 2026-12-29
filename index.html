@@ -211,10 +211,13 @@
           </button>
 
           <div class="start-row-2">
-            <button id="btn-advent" class="px-btn px-btn-advent" type="button">
-              <span>АДВЕНТ</span>
+            <div class="advent-btn-wrap">
+              <button id="btn-advent" class="px-btn px-btn-advent" type="button">
+                <span>АДВЕНТ</span>
+                <img id="advent-btn-icon" class="px-gift-ico" alt="" />
+              </button>
               <span id="advent-badge" class="advent-badge hidden">!</span>
-            </button>
+            </div>
             <button id="btn-rating" class="px-btn px-btn-white" type="button">
               <span>РЕЙТИНГ</span>
               <span class="px-bars" aria-hidden="true">
@@ -356,9 +359,14 @@
       <!-- SCREEN: 12-DAY ADVENT CALENDAR -->
       <section id="screen-advent" class="overlay modal-backdrop hidden">
         <div class="px-card advent-card">
+          <div class="advent-garland" aria-hidden="true">
+            <i class="g-p"></i><i class="g-y"></i><i class="g-c"></i><i class="g-g"></i>
+            <i class="g-p"></i><i class="g-y"></i><i class="g-c"></i><i class="g-g"></i>
+            <i class="g-p"></i><i class="g-y"></i><i class="g-c"></i><i class="g-g"></i>
+          </div>
           <div class="advent-head">
-            <h2 class="card-title">= АДВЕНТ 2027 =</h2>
-            <div id="advent-subtitle" class="rating-season">30 ДЕК — 10 ЯНВ • МСК</div>
+            <h2 class="card-title advent-title">АДВЕНТ 2027</h2>
+            <div id="advent-subtitle" class="advent-sub">30 ДЕК — 10 ЯНВ • МСК</div>
           </div>
           <div id="advent-banner" class="advent-banner hidden"></div>
           <div id="advent-grid" class="advent-grid"></div>
@@ -419,7 +427,7 @@
   /* Do not load telegram-web-app.js synchronously: if telegram.org hangs, the page stays blank.
      Give it 1.5s, then start the game either way. */
   (function () {
-    var VERSION = '25';
+    var VERSION = '26';
     var files = [
       'js/sprites.min.js?v=' + VERSION,
       'js/audio.min.js?v=' + VERSION,

@@ -239,6 +239,10 @@
   const btnPauseResume = document.getElementById('btn-pause-resume');
   const btnPauseMenu = document.getElementById('btn-pause-menu');
   const btnAdvent = document.getElementById('btn-advent');
+  const adventBtnIcon = document.getElementById('advent-btn-icon');
+  if (adventBtnIcon && MH_SPRITES.adventIcons && MH_SPRITES.adventIcons.giftBtn) {
+    adventBtnIcon.src = MH_SPRITES.adventIcons.giftBtn.toDataURL();
+  }
   const adventBadge = document.getElementById('advent-badge');
   const screenAdvent = document.getElementById('screen-advent');
   const adventGrid = document.getElementById('advent-grid');
@@ -2883,17 +2887,13 @@
     if (screenSkins) screenSkins.classList.add('hidden');
   });
 
-  // --- 12-Day Advent Calendar Modal ---
-  const ADVENT_ICONS = {
-    shield: '🛡️',
-    skin_ny: '🎅',
-    skin_dino: '🦖',
-    score: '⭐',
-    lives: '❤️',
-    vip: '👑',
-    x2: '⚡',
-    mystery: '🎁',
-  };
+  // --- 12-Day Advent Calendar Modal (100% custom pixel-art icons, ZERO emojis) ---
+  const ADVENT_ICON_URIS = {};
+  if (MH_SPRITES.adventIcons) {
+    Object.keys(MH_SPRITES.adventIcons).forEach((k) => {
+      ADVENT_ICON_URIS[k] = MH_SPRITES.adventIcons[k].toDataURL();
+    });
+  }
 
   function renderAdventGrid(data) {
     if (!adventGrid) return;
@@ -2906,16 +2906,22 @@
       const cell = document.createElement('button');
       cell.type = 'button';
       cell.className = 'advent-cell is-' + d.status;
-      const statusText = d.status === 'claimed' ? '✓ ОТКРЫТ'
-                       : d.status === 'available' ? 'ОТКРЫТЬ!'
-                       : d.status === 'missed' ? 'ПРОПУЩЕН'
-                       : '🔒 СКОРО';
+      const iconUri = ADVENT_ICON_URIS[d.icon] || ADVENT_ICON_URIS.mystery || '';
+      const lockUri = ADVENT_ICON_URIS.lock || '';
+      const checkUri = ADVENT_ICON_URIS.check || '';
+      const statusHtml = d.status === 'claimed'
+        ? ((checkUri ? '<img class="ac-mini-ico" src="' + checkUri + '" alt="" />' : '') + '<span>ПОЛУЧЕНО</span>')
+        : d.status === 'available'
+          ? '<span>ОТКРЫТЬ</span>'
+          : d.status === 'missed'
+            ? '<span>ПРОПУЩЕНО</span>'
+            : ((lockUri ? '<img class="ac-mini-ico" src="' + lockUri + '" alt="" />' : '') + '<span>СКОРО</span>');
       const titleText = (d.status === 'claimed' && d.claimedDetail && d.claimedDetail.title) ? d.claimedDetail.title : d.title;
       cell.innerHTML =
         '<div class="ac-date">' + d.label + '</div>' +
-        '<div class="ac-icon">' + (ADVENT_ICONS[d.icon] || '🎁') + '</div>' +
+        '<div class="ac-icon-wrap"><img class="ac-icon-img" src="' + iconUri + '" alt="" /></div>' +
         '<div class="ac-title">' + titleText + '</div>' +
-        '<div class="ac-status">' + statusText + '</div>';
+        '<div class="ac-status">' + statusHtml + '</div>';
       if (d.status === 'available') {
         cell.addEventListener('click', () => {
           cell.disabled = true;
@@ -2928,7 +2934,8 @@
             }
             MH_TG.haptic('success');
             if (adventBanner && res.reward && res.reward.message) {
-              adventBanner.textContent = '🎉 ' + res.reward.message;
+              const rIco = ADVENT_ICON_URIS[res.reward.icon || d.icon] || ADVENT_ICON_URIS.mystery || '';
+              adventBanner.innerHTML = (rIco ? '<img src="' + rIco + '" alt="" />' : '') + '<span>' + res.reward.message + '</span>';
               adventBanner.classList.remove('hidden');
             }
             if (res.player) {
@@ -4896,7 +4903,7 @@
       alpha: i % 5 === 0 ? 0.52 : 0.34,
     });
   }
-  const SANTA_FLY = { active: false, x: -60, y: 28, speed: 24, cooldown: 5.5 };
+  const SANTA_FLY = { active: false, x: -80, y: 28, speed: 22, cooldown: 5.5 };
 
   function updateWinterAmbient(dt) {
     for (let i = 0; i < SNOWFLAKES.length; i++) {
@@ -4917,7 +4924,7 @@
       SANTA_FLY.cooldown -= dt;
       if (SANTA_FLY.cooldown <= 0) {
         SANTA_FLY.active = true;
-        SANTA_FLY.x = -50;
+        SANTA_FLY.x = -78;
       }
     }
   }
@@ -4931,7 +4938,8 @@
       ctx.fillStyle = t % 2 ? 'rgba(255, 209, 0, 0.55)' : 'rgba(255, 249, 242, 0.45)';
       ctx.fillRect(sx - t * 4, sy + 9 + ((t + Math.floor(WORLD.time * 8)) % 2), 1, 1);
     }
-    ctx.drawImage(spr, sx, sy);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(spr, sx, sy, spr.width, spr.height);
   }
 
   function drawWinterSnow() {
@@ -5021,7 +5029,7 @@
     setPaused,
     openAdventModal,
     renderSkinsGrid,
-    triggerSantaSleigh: () => { SANTA_FLY.active = true; SANTA_FLY.x = Math.round(W * 0.45); },
+    triggerSantaSleigh: () => { SANTA_FLY.active = true; SANTA_FLY.x = Math.round(W * 0.30); },
     showAppToast,
     setServerMeta: (o) => { serverMeta = Object.assign(serverMeta, o || {}); updateInviteUI(); },
     setMenuTime: (t) => { WORLD.menuTime = t; },

@@ -93,9 +93,9 @@ const CORGI_HERO = [
     '.KOOOOOOOOOOWWWWWWWWWWWOK...',
     '.KDOOOOOOOOOWWWWWWWWWWOK....',
     '..KDOOWWWWOOWWWWWWWWWOK.....',
-    '..KWWKWWKWWKWWKWWKKWWK......',
-    '..KWWKWWKWWKWWKWWKKWWK......',
-    '..KKKKKK.KKKKK.KKKKKK.......',
+    '..KWWKKWWKKKKKWWKKWWK.......',
+    '..KWWK.KWWK..KWWK.KWWK......',
+    '..KKKK.KKKK..KKKK.KKKK......',
 ];
 
 // Front-facing corgi for intro spin (24x24)
@@ -121,9 +121,9 @@ const CORGI_HERO_WAG = [
     '.KOOOOOOOOOOWWWWWWWWWWWOK...',
     '.KDOOOOOOOOOWWWWWWWWWWOK....',
     '..KDOOWWWWOOWWWWWWWWWOK.....',
-    '..KWWKWWKWWKWWKWWKKWWK......',
-    '..KWWKWWKWWKWWKWWKKWWK......',
-    '..KKKKKK.KKKKK.KKKKKK.......',
+    '..KWWKKWWKKKKKWWKKWWK.......',
+    '..KWWK.KWWK..KWWK.KWWK......',
+    '..KKKK.KKKK..KKKK.KKKK......',
 ];
 
 
@@ -228,9 +228,9 @@ const CORGI_HERO_BLINK = [
     '.KOOOOOOOOOOWWWWWWWWWWWOK...',
     '.KDOOOOOOOOOWWWWWWWWWWOK....',
     '..KDOOWWWWOOWWWWWWWWWOK.....',
-    '..KWWKWWKWWKWWKWWKKWWK......',
-    '..KWWKWWKWWKWWKWWKKWWK......',
-    '..KKKKKK.KKKKK.KKKKKK.......',
+    '..KWWKKWWKKKKKWWKKWWK.......',
+    '..KWWK.KWWK..KWWK.KWWK......',
+    '..KKKK.KKKK..KKKK.KKKK......',
 ];
 
 const CORGI_HERO_YAWN = [
@@ -253,9 +253,9 @@ const CORGI_HERO_YAWN = [
     '.KOOOOOOOOOOWWWWWWWWWWWOK...',
     '.KDOOOOOOOOOWWWWWWWWWWOK....',
     '..KDOOWWWWOOWWWWWWWWWOK.....',
-    '..KWWKWWKWWKWWKWWKKWWK......',
-    '..KWWKWWKWWKWWKWWKKWWK......',
-    '..KKKKKK.KKKKK.KKKKKK.......',
+    '..KWWKKWWKKKKKWWKKWWK.......',
+    '..KWWK.KWWK..KWWK.KWWK......',
+    '..KKKK.KKKK..KKKK.KKKK......',
 ];
 
 const CORGI_FRONT = [
@@ -1111,36 +1111,274 @@ window.MH_SPRITES = (function () {
   const sideRight = bakeSprite(CORGI_SIDE_RIGHT);
 
 // ============================================================
-// NEW YEAR AMBIENT: SANTA IN SLEIGH WITH REINDEER (44x13)
+// NEW YEAR AMBIENT: DETAILED SANTA IN SLEIGH + 2 GALLOPING REINDEER (72x20)
 // ============================================================
 const SANTA_SLEIGH_COLORS = {
   '.': null,
-  'K': '#140C1C',
-  'R': '#E62E4D',
-  'H': '#A81732',
-  'W': '#FFF9F2',
-  'Y': '#FFD100',
-  'M': '#FF9E1B',
-  'B': '#8C5230',
-  'D': '#5E3219',
-  'L': '#C68652',
-  'G': '#FFE082',
+  'K': '#140C1C', // crisp dark outline
+  'R': '#E62E4D', // bright sleigh & Santa red
+  'H': '#9E1832', // deep crimson sleigh shade
+  'W': '#FFF9F2', // white beard, fur trim, tail tuft
+  'P': '#FFCCA8', // Santa peach face
+  'Y': '#FFD100', // gold runners, reins, bell, trim
+  'M': '#FF9E1B', // amber gold shade
+  'B': '#B56B38', // warm tawny reindeer coat
+  'D': '#7A3E1A', // dark brown reindeer & antlers
+  'C': '#F0CFA8', // cream reindeer belly & gift sack highlight
+  'S': '#8C5230', // gift sack brown
+  'G': '#3ED568', // green gift box peek
+  'Q': '#4CE6FF', // cyan gift box peek
+  'N': '#FF2244', // glowing Rudolph red nose
 };
 
 const SANTA_SLEIGH = [
-  '.......KK........................K.K...K.K..',
-  '......KRRK.......................KBK...KBK..',
-  '.....KRRRWK........K.K...K.K......KBBK..KBBK',
-  '....KWWWWWWK.......KBK...KBK......KBBK..KBBK',
-  '.KK..KWWWWK........KBBK..KBBK....KBBBBKKBBR.',
-  'KRRK.KRRRRK.......KBBBBKKBBR....KBBBBBBBBBK.',
-  'KRRRRKRRRRKYYYYYYYKBBBBBBBBKYYYYKBBBBBBBBBK.',
-  'KRRRRRRRRRK.......KBBBBBBBBK....KBBBBBBBBBK.',
-  '.KRRRRRRRRK.......KBBK..KBBK....KBBK...KBBK.',
-  '..KKKKKKKKK.......KBK....KBK....KBK.....KBK.',
-  '.Y.Y.....Y.Y......KK......KK....KK.......KK.',
-  'YYYYYYYYYYYYY...............................',
-  '............YY..............................',
+  '............................................K..K..................K..K..',
+  '.............KKKK..........................KDKDK.................KDKDK..',
+  '............KRRRRKW.........................KDK...................KDK...',
+  '...........KRRRRRWWK.......................KKDKK.................KKDKK..',
+  '..........KWWWWWWWWK......................KBBBBBK...............KBBBBBK.',
+  '....KKKK..KWWPPKPPWK......................KBBKBBBK..............KBBKBBBN',
+  '...KSSGGK.KWWPPPPPWK.....................KBBBBBBK..............KBBBBBBK.',
+  '..KSSSQQKKKWWWWWWWWK.....................KBBKRRK...............KBBKRRK..',
+  '..KSSSSSSKKKWWWWWWKK....................KBBBBYK...............KBBBBYK...',
+  '.KKSSSSSSKRRRRRRRRRK...................KBBBBBKK..............KBBBBBKK...',
+  'KRRKSSSSKRRRRRRRRRRYK.................KBBBBBBK..............KBBBBBBK....',
+  'KRRRKSSKRRRRRRRRRRYKYYYYYYYYYYYYYYYYYKBBBBBBBBKYYYYYYYYYYYYKBBBBBBBBK...',
+  'KRRRRKKRRRRRRRRRRRK..Y..............KBBBBBBBBBBK..........KBBBBBBBBBBK..',
+  '.KRRRRRRRRRRRRRRRKH..Y.............KWBBBBBBBBBCCK........KWBBBBBBBBBCCK.',
+  '..KRRRRRRRRRRRRRKH...Y.............KKBBBBBBBBCCK.........KKBBBBBBBBCCK..',
+  '...KHHHHHHHHHHHHK...Y...............KBBK....KBBK..........KBBK....KBBK..',
+  '....KKKKKKKKKKKK...Y...............KBBK......KBBK........KBBK......KBBK.',
+  '.....Y........Y...Y...............KDDK........KDDK......KDDK........KDDK',
+  '..YYYYYYYYYYYYYYYY...............KKK...........KKK.....KKK...........KKK',
+  '.YY.....................................................................',
+];
+
+// ============================================================
+// CUSTOM 16x16 PIXEL-ART ICONS FOR ADVENT CALENDAR & MENU BUTTON (ZERO EMOJIS!)
+// ============================================================
+const ADV_ICON_COLORS = {
+  '.': null,
+  'K': '#140C1C',
+  'W': '#FFF9F2',
+  'Y': '#FFD100',
+  'M': '#FF9E1B',
+  'O': '#F78C26',
+  'R': '#FF4A8D',
+  'D': '#C82868',
+  'E': '#E62E4D',
+  'C': '#5CEEFF',
+  'B': '#209CEE',
+  'T': '#DCE8F5',
+  'G': '#3ED568',
+  'F': '#1F8F45',
+  'P': '#9B6BD6',
+  'V': '#4A2B72',
+};
+
+const ADV_ICON_SHIELD = [
+  '.....KKKKKK.....',
+  '...KKCCCCCCKK...',
+  '..KCCWWWWWWCCK..',
+  '.KCWWCCCCCCBBCK.',
+  '.KCWCCBBBBCCBBK.',
+  '.KCWCBBWWBBCBBK.',
+  '.KCWCBWWWWBCBBK.',
+  '.KCWCCBBBBCCBBK.',
+  '..KCCBBBBBBCCK..',
+  '..KCCBBBBBBCCK..',
+  '...KCCBBBBCCK...',
+  '....KCCBBCCK....',
+  '.....KCCCCK.....',
+  '......KCCK......',
+  '.......KK.......',
+  '................',
+];
+
+const ADV_ICON_SKIN_NY = [
+  '......KKKK......',
+  '....KKEEEEKK....',
+  '...KEEEEEEEDKW..',
+  '..KEEEEEEEEDKWW.',
+  '..KWWWWWWWWWWKK.',
+  '..KWWOOOOOOWWK..',
+  '..KOOWKOOWKOOK..',
+  '..KOOKKOOKKOOK..',
+  '..KOOOWKKWOOOK..',
+  '..KWWWWKKWWWWK..',
+  '...KWWKWWKWWK...',
+  '...KWWKKKKWWK...',
+  '....KWWWWWWK....',
+  '.....KKKKKK.....',
+  '................',
+  '................',
+];
+
+const ADV_ICON_SKIN_DINO = [
+  '.....KK.KK......',
+  '....KYYKYYK.....',
+  '...KGGGGGGGK....',
+  '..KGGGGGGGGGK...',
+  '.KYYGGGGGGGGGK..',
+  '..KGGGKWWGGGGK..',
+  '..KGGGKWKGGGGK..',
+  '.KYYGGGGGGGGGK..',
+  '..KGGGGGGGGGGK..',
+  '..KGGWWWWWWWWK..',
+  '...KGGFFFFFFK...',
+  '...KGGGGGGGGK...',
+  '....KFFKKFFK....',
+  '....KKK..KKK....',
+  '................',
+  '................',
+];
+
+const ADV_ICON_SCORE = [
+  '.......KK.......',
+  '......KYYK......',
+  '......KYYK......',
+  '.....KWWYYK.....',
+  '.KKKKWWYYYYKKKK.',
+  'KWWYYYYYYYYYYYYK',
+  '.KYYYYYYYYYYMMK.',
+  '..KYYYYYYYYMMK..',
+  '...KYYYYYYMMK...',
+  '...KYYYYYYMMK...',
+  '..KYYYYKKYYMMK..',
+  '..KYYYK..KYMMK..',
+  '.KYYKK....KKMMK.',
+  '.KKK........KKK.',
+  '................',
+  '................',
+];
+
+const ADV_ICON_LIVES = [
+  '................',
+  '..KKKK....KKKK..',
+  '.KRRRRK..KRRRRK.',
+  'KRWWRRRKKRRRRRRK',
+  'KRWRRRRRRRRRRRDK',
+  'KRRRRRRRRRRRRDDK',
+  'KRRRRRRRRRRRRDDK',
+  '.KRRRRRRRRRRDDK.',
+  '..KRRRRRRRRDDK..',
+  '...KRRRRRRDDK...',
+  '....KRRRRDDK....',
+  '.....KRRDDK.....',
+  '......KDDK......',
+  '.......KK.......',
+  '................',
+  '................',
+];
+
+const ADV_ICON_VIP = [
+  '................',
+  '................',
+  '.KK....KK....KK.',
+  'KYYK..KWWK..KYYK',
+  'KYYK..KYYK..KYYK',
+  'KYYYKKYYYYKKYYYK',
+  'KYYYYYYYYYYYYYYK',
+  'KYYCYYYRRYCYYYYK',
+  'KYYYYYYYYYYYYYYK',
+  'KMMMMMMMMMMMMMMK',
+  '.KYYYYYYYYYYYYK.',
+  '.KMMMMMMMMMMMMK.',
+  '..KKKKKKKKKKKK..',
+  '................',
+  '................',
+  '................',
+];
+
+const ADV_ICON_X2 = [
+  '................',
+  '........KKKKK...',
+  '.......KYYYYK...',
+  '......KWWYYK....',
+  '.....KWWYYK.....',
+  '....KYYYYKKKK...',
+  '...KYYYYYYYYYK..',
+  '...KKKKKKKKYYK..',
+  '........KYYYK...',
+  '.......KYYMK....',
+  '......KYYMK.....',
+  '.....KYYMK......',
+  '....KYYMK.......',
+  '....KKKK........',
+  '................',
+  '................',
+];
+
+const ADV_ICON_MYSTERY = [
+  '...KKK....KKK...',
+  '..KYYYK..KYYYK..',
+  '..KYWWKKKKWWYK..',
+  '...KKYYYYYYKK...',
+  '.KKKKKKKKKKKKKK.',
+  '.KRRRRKYYKRRRRK.',
+  '.KRRRRKYYKRRRRK.',
+  '.KKKKKKKKKKKKKK.',
+  '..KRRRKYYKRRDK..',
+  '..KRRRKYYKRRDK..',
+  '..KRRRKYYKRRDK..',
+  '..KRRRKYYKRRDK..',
+  '..KDDDKMMKDDDK..',
+  '..KKKKKKKKKKKK..',
+  '................',
+  '................',
+];
+
+const ADV_ICON_LOCK = [
+  '.....KKKKKK.....',
+  '....KPPPPPPK....',
+  '...KPPKKKKPPK...',
+  '...KPK....KPK...',
+  '...KPK....KPK...',
+  '..KKKKKKKKKKKK..',
+  '..KVVVVVVVVVVK..',
+  '..KVVVVYYVVVVK..',
+  '..KVVVYYYYVVVK..',
+  '..KVVVVYYVVVVK..',
+  '..KVVVVYYVVVVK..',
+  '..KVVVVVVVVVVK..',
+  '..KKKKKKKKKKKK..',
+  '................',
+  '................',
+  '................',
+];
+
+const ADV_ICON_CHECK = [
+  '................',
+  '................',
+  '............KK..',
+  '...........KGGK.',
+  '..........KGGGK.',
+  '.........KGGGFK.',
+  '..KK....KGGGFK..',
+  '.KGGK..KGGGFK...',
+  '.KGGGK.KGGFK....',
+  '..KGGGKGGFK.....',
+  '...KGGGGFK......',
+  '....KGGFK.......',
+  '.....KFK........',
+  '......K.........',
+  '................',
+  '................',
+];
+
+const ADV_ICON_GIFT_BTN = [
+  '..KKK..KKK..',
+  '.KYYK..KYYK.',
+  '..KKYYYYKK..',
+  'KKKKKKKKKKKK',
+  'KRRRKYYKRRRK',
+  'KKKKKKKKKKKK',
+  '.KRRKYYKRDK.',
+  '.KRRKYYKRDK.',
+  '.KRRKYYKRDK.',
+  '.KDDKMMKDDK.',
+  '.KKKKKKKKKK.',
+  '............',
 ];
 
 // ============================================================
@@ -1193,23 +1431,15 @@ const SKIN_SWEATER_HAT = [
   '..KKKKKKK...',
 ];
 
-const SKIN_DINO_HOOD_SPIKES = [
-  '....KK.KK.KK....',
-  '...KYYKYYKYYK...',
-  '..KGGGGGGGGGGK..',
-  '.KGGGGGGGGGGGGK.',
-];
-
 function isBodyPose(poseType) {
   return poseType === 'hero' || poseType === 'run' || poseType === 'jump' || poseType === 'crouch' || poseType === 'slide' || poseType === 'side' || poseType === 'sleep';
 }
 
-// Bake a skinned version of any corgi sprite matrix (preserving crisp 1x1 pixel art!)
+// Bake a skinned version of any corgi sprite matrix (preserving crisp 1x1 pixel art & strictly 4 legs!)
 function bakeCorgiSkin(rows, skinKey, poseType) {
   if (skinKey === 'default' || skinKey === 'cap') return bakeSprite(rows);
   const h = rows.length;
   const w = Math.max(...rows.map(r => r.length));
-  // Work on a padded canvas: +6px top for headgear/spikes, +4px left for dino tail, +3px right for carrot/rudolph nose
   const padL = 4;
   const padT = 7;
   const padR = 4;
@@ -1221,7 +1451,6 @@ function bakeCorgiSkin(rows, skinKey, poseType) {
   const ctx = c.getContext('2d');
   ctx.imageSmoothingEnabled = false;
 
-  // Identify bounding box of non-empty pixels to know torso vs head vs paws
   let minY = h, maxY = 0, minX = w, maxX = 0;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < rows[y].length; x++) {
@@ -1235,21 +1464,18 @@ function bakeCorgiSkin(rows, skinKey, poseType) {
   }
   const bodyH = Math.max(1, maxY - minY + 1);
   const bodyW = Math.max(1, maxX - minX + 1);
-  // In side/run/hero poses, head is on the right ~44%, torso is left ~58%, paws are bottom 3-4 rows
   const neckX = poseType === 'hero' ? (minX + Math.floor(bodyW * 0.48))
               : poseType === 'sleep' ? (minX + Math.floor(bodyW * 0.56))
               : (minX + Math.floor(bodyW * 0.54));
   const pawY = maxY - (poseType === 'sleep' ? 1 : 3);
-  const torsoTopY = minY + Math.floor(bodyH * (poseType === 'hero' ? 0.45 : 0.28));
+  const torsoTopY = minY + Math.floor(bodyH * (poseType === 'hero' ? 0.48 : 0.28));
 
-  // Helper to paint a single pixel at sprite coords (x, y)
   function px(x, y, col) {
     if (!col) return;
     ctx.fillStyle = col;
     ctx.fillRect(x + padL, y + padT, 1, 1);
   }
 
-  // First pass: draw base sprite with costume torso recoloring
   for (let y = 0; y < h; y++) {
     const row = rows[y];
     for (let x = 0; x < row.length; x++) {
@@ -1262,19 +1488,19 @@ function bakeCorgiSkin(rows, skinKey, poseType) {
       const isWhiteFur = (ch0 === 'W' || ch0 === 'S');
 
       if (skinKey === 'santa' && inTorsoX && inTorsoY && (isGinger || (isWhiteFur && y < pawY - 1))) {
-        // Red Santa coat + white fur collar at neck + BLACK BELT with gold buckle on butt/waist (client fix!)
+        // Red Santa coat + white fur collar + crisp BLACK BELT with GOLD BUCKLE (no bulge!)
         if (x >= neckX - 1) {
-          col = '#FFF9F2'; // white fur collar
+          col = '#FFF9F2';
         } else if (x === minX + 5 || x === minX + 6) {
-          // Black belt cleanly wrapping the waist/rump!
-          col = (y === Math.floor((torsoTopY + pawY) / 2)) ? '#FFD100' : '#140C1C';
+          const midY = Math.floor((torsoTopY + pawY) / 2);
+          col = (y === midY || y === midY - 1) ? '#FFD100' : '#140C1C';
         } else if (y === pawY) {
-          col = '#FFF9F2'; // white bottom trim
+          col = '#FFF9F2';
         } else {
           col = (ch0 === 'D' || y >= pawY - 1) ? '#A81732' : '#E62E4D';
         }
       } else if (skinKey === 'sweater' && inTorsoX && inTorsoY && isGinger && x >= minX + 3) {
-        // Cozy red knitted sweater with white pixel snowflake!
+        // Cozy red knitted sweater with crisp white pixel snowflake
         const cx = Math.floor((minX + 3 + neckX) / 2);
         const cy = Math.floor((torsoTopY + pawY) / 2);
         const dx = Math.abs(x - cx), dy = Math.abs(y - cy);
@@ -1283,7 +1509,7 @@ function bakeCorgiSkin(rows, skinKey, poseType) {
         if (isFlake || isTrim) col = '#FFF9F2';
         else col = (ch0 === 'D' || y >= pawY - 1) ? '#A81732' : '#E62E4D';
       } else if (skinKey === 'tree' && inTorsoX && inTorsoY && (isGinger || (isWhiteFur && y < pawY))) {
-        // Lush green Christmas tree cape with colorful pixel ornaments!
+        // Green pine-tree cape with tidy pixel ornaments
         const hash = (x * 13 + y * 29) % 19;
         if (hash === 2) col = '#E62E4D';
         else if (hash === 7) col = '#FFD100';
@@ -1291,20 +1517,19 @@ function bakeCorgiSkin(rows, skinKey, poseType) {
         else if (hash === 16) col = '#FF85B3';
         else col = ((x + y) % 3 === 0) ? '#3ED568' : (y >= pawY - 1 ? '#146E36' : '#1F8F45');
       } else if (skinKey === 'snowman' && inTorsoX && inTorsoY && isGinger && x >= minX + 3) {
-        // Client fix: white snowman cape/blanket keeping original ginger tail (x < minX+3) & paws!
+        // Client fix: white snowman cape keeping original ginger tail & 4 corgi paws + red scarf
         if (x === neckX || x === neckX - 1) {
-          col = (y & 1) ? '#A81732' : '#E62E4D'; // red scarf around neck!
+          col = (y & 1) ? '#A81732' : '#E62E4D';
         } else {
           col = (ch0 === 'D' || y >= pawY - 1) ? '#DCE4EE' : '#FFF9F2';
         }
       } else if (skinKey === 'reindeer' && inTorsoX && inTorsoY && x >= neckX - 1 && x <= neckX) {
-        // Festive red/green reindeer collar around neck
         col = (y & 1) ? '#3ED568' : '#E62E4D';
       } else if (skinKey === 'dino' && isBodyPose(poseType)) {
-        // Full green Chrome-Dino onesie covering body + hood over head/ears (keeping cute face!)
-        const isHeadTop = (x > neckX && y <= torsoTopY + 1 && (isGinger || ch0 === 'P'));
+        // Green dino onesie following the corgi's natural head/ear contour (no flat block!)
+        const isEarOrCrown = (x > neckX && y <= minY + 5 && (isGinger || ch0 === 'P'));
         const isBodyArea = (x <= neckX && y >= torsoTopY - 1 && y <= pawY && (isGinger || (isWhiteFur && y < pawY)));
-        if (isHeadTop || isBodyArea) {
+        if (isEarOrCrown || isBodyArea) {
           col = (ch0 === 'D' || y >= pawY - 1) ? '#1F8F45' : '#3ED568';
         }
       }
@@ -1312,58 +1537,47 @@ function bakeCorgiSkin(rows, skinKey, poseType) {
     }
   }
 
-  // Second pass: skin-specific crisp pixel details (bell, scarf tail, carrot/rudolph nose, dino tail + yellow spikes, headgear)
   if (isBodyPose(poseType)) {
     const snoutX = maxX;
     const snoutY = Math.floor(minY + bodyH * (poseType === 'hero' ? 0.48 : 0.44));
     const headCx = Math.floor((neckX + maxX) / 2);
 
     if (skinKey === 'reindeer') {
-      // Bright red Rudolph nose (centered on front-facing hero nose, or on snout tip in side/run poses)
       const nx = poseType === 'hero' ? (headCx - 1) : (snoutX + 1);
       const ny = poseType === 'hero' ? (minY + 9) : snoutY;
       px(nx, ny, '#E62E4D');
-      px(nx + 1, ny, '#E62E4D');
+      px(nx + 1, ny, '#FFF9F2');
       px(nx, ny + 1, '#A81732');
       px(nx + 1, ny + 1, '#E62E4D');
-      px(nx + 1, ny, '#FFF9F2');
-      // Golden jingle bell on collar
       px(neckX, Math.min(pawY, torsoTopY + 4), '#140C1C');
       px(neckX + 1, Math.min(pawY, torsoTopY + 4), '#FFD100');
       px(neckX + 1, Math.min(pawY, torsoTopY + 5), '#FF9E1B');
-      // Branched antlers on head
       const ant = bakeSprite(SKIN_ANTLERS, SKIN_COLORS);
       ctx.drawImage(ant, Math.round(headCx - ant.width / 2) + padL, minY - 4 + padT);
     } else if (skinKey === 'snowman') {
-      // Red scarf dangling end
       px(neckX - 1, torsoTopY + 4, '#E62E4D');
       px(neckX - 1, torsoTopY + 5, '#E62E4D');
       px(neckX - 1, torsoTopY + 6, '#A81732');
       px(neckX, torsoTopY + 5, '#E62E4D');
-      // Cute orange carrot nose (on hero's nose pointing slightly right, or on side snout)
       const cxN = poseType === 'hero' ? headCx : (snoutX + 1);
       const cyN = poseType === 'hero' ? (minY + 9) : snoutY;
       px(cxN, cyN, '#FF7A1A');
       px(cxN + 1, cyN, '#FF9E1B');
       px(cxN + 2, cyN, '#FF7A1A');
       px(cxN, cyN + 1, '#D46212');
-      // Black top hat with red ribbon
       const hat = bakeSprite(SKIN_TOP_HAT, SKIN_COLORS);
-      ctx.drawImage(hat, Math.round(headCx - hat.width / 2) + padL, minY - 4 + padT);
+      ctx.drawImage(hat, Math.round(headCx - hat.width / 2) + padL, minY - 3 + padT);
     } else if (skinKey === 'tree') {
-      // Glowing golden star on top of head
       const star = bakeSprite(SKIN_TREE_STAR, SKIN_COLORS);
-      ctx.drawImage(star, Math.round(headCx - star.width / 2) + padL, minY - 5 + padT);
+      ctx.drawImage(star, Math.round(headCx - star.width / 2) + padL, minY - 4 + padT);
     } else if (skinKey === 'santa') {
-      // Santa hat on head
       const hat = bakeSprite(SANTA_HAT, SKIN_COLORS);
-      ctx.drawImage(hat, Math.round(headCx - hat.width / 2) + padL, minY - 4 + padT);
+      ctx.drawImage(hat, Math.round(headCx - hat.width / 2) + padL, minY - 2 + padT);
     } else if (skinKey === 'sweater') {
-      // Cozy red knit beanie on head
       const hat = bakeSprite(SKIN_SWEATER_HAT, SKIN_COLORS);
-      ctx.drawImage(hat, Math.round(headCx - hat.width / 2) + padL, minY - 4 + padT);
+      ctx.drawImage(hat, Math.round(headCx - hat.width / 2) + padL, minY - 2 + padT);
     } else if (skinKey === 'dino') {
-      // Green pixel dino tail extending left + bright yellow dorsal spikes!
+      // Cute green dino tail on the left
       const ty = torsoTopY + 2;
       px(minX - 1, ty, '#140C1C');
       px(minX - 2, ty, '#140C1C');
@@ -1374,28 +1588,27 @@ function bakeCorgiSkin(rows, skinKey, poseType) {
       px(minX - 1, ty + 2, '#1F8F45');
       px(minX - 2, ty + 3, '#140C1C');
       px(minX - 1, ty + 3, '#140C1C');
-      // Fill green dino hood across top of head so it reads as a cozy onesie hood
-      for (let hx = headCx - 4; hx <= headCx + 4; hx++) {
-        px(hx, minY, '#140C1C');
-        px(hx, minY + 1, '#3ED568');
-        px(hx, minY + 2, '#3ED568');
+      // Subtle rounded green hood bridge between ears (1px lower than ear tips so ears stay cute!)
+      for (let hx = headCx - 2; hx <= headCx + 2; hx++) {
+        px(hx, minY + 2, '#140C1C');
+        px(hx, minY + 3, '#3ED568');
+        px(hx, minY + 4, '#3ED568');
       }
-      // Chunky yellow dorsal spikes along tail, back, and top of hood
+      // Yellow dorsal spikes along tail, back, and head crest
       const spikePts = [
         [minX - 1, ty - 1],
         [minX + 2, torsoTopY - 1],
         [minX + 5, torsoTopY - 1],
         [minX + 8, torsoTopY - 1],
-        [headCx - 3, minY - 1],
-        [headCx, minY - 1],
-        [headCx + 3, minY - 1],
+        [headCx - 2, minY + 1],
+        [headCx, minY + 1],
+        [headCx + 2, minY + 1],
       ];
       for (const [sx, sy] of spikePts) {
-        px(sx, sy - 2, '#140C1C');
-        px(sx - 1, sy - 1, '#140C1C');
-        px(sx + 1, sy - 1, '#140C1C');
-        px(sx, sy - 1, '#FFD100');
-        px(sx, sy, '#FF9E1B');
+        px(sx, sy - 1, '#140C1C');
+        px(sx - 1, sy, '#140C1C');
+        px(sx + 1, sy, '#140C1C');
+        px(sx, sy, '#FFD100');
       }
     }
   }
@@ -1449,9 +1662,24 @@ function getCorgiSkin(skinKey) {
   return SKIN_CACHE[k];
 }
 
+const ADVENT_ICONS = {
+  shield: bakeSprite(ADV_ICON_SHIELD, ADV_ICON_COLORS),
+  skin_ny: bakeSprite(ADV_ICON_SKIN_NY, ADV_ICON_COLORS),
+  skin_dino: bakeSprite(ADV_ICON_SKIN_DINO, ADV_ICON_COLORS),
+  score: bakeSprite(ADV_ICON_SCORE, ADV_ICON_COLORS),
+  lives: bakeSprite(ADV_ICON_LIVES, ADV_ICON_COLORS),
+  vip: bakeSprite(ADV_ICON_VIP, ADV_ICON_COLORS),
+  x2: bakeSprite(ADV_ICON_X2, ADV_ICON_COLORS),
+  mystery: bakeSprite(ADV_ICON_MYSTERY, ADV_ICON_COLORS),
+  lock: bakeSprite(ADV_ICON_LOCK, ADV_ICON_COLORS),
+  check: bakeSprite(ADV_ICON_CHECK, ADV_ICON_COLORS),
+  giftBtn: bakeSprite(ADV_ICON_GIFT_BTN, ADV_ICON_COLORS),
+};
+
   return {
     getCorgiSkin,
     SKIN_LIST,
+    adventIcons: ADVENT_ICONS,
     corgi: {
       hero: bakeSprite(CORGI_HERO),
       heroWag: bakeSprite(CORGI_HERO_WAG),
