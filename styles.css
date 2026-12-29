@@ -1607,3 +1607,27 @@ html, body {
 .advent-banner.hidden {
   display: none !important;
 }
+
+/* Keep the lives indicator in the lower menu controls and free space on short screens. */
+.screen-start #invite-count { margin-top: 0; }
+
+@media (max-height: 760px) {
+  .screen-start {
+    padding-bottom: calc(16px + var(--safe-bottom));
+  }
+  .start-footer {
+    gap: 10px;
+  }
+  .screen-start .px-btn {
+    min-height: 46px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .screen-start #btn-play {
+    min-height: 52px;
+  }
+  .screen-start #btn-admin {
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+}

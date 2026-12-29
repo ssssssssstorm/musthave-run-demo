@@ -120,7 +120,7 @@
   })();
   </script>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27><rect width=%2716%27 height=%2716%27 fill=%27%23FF4A8D%27/><rect x=%273%27 y=%273%27 width=%2710%27 height=%2710%27 fill=%27%23FFD100%27/></svg>" />
-  <link rel="stylesheet" href="styles.css?v=11" />
+  <link rel="stylesheet" href="styles.css?v=31" />
 </head>
 <body>
   <noscript>
@@ -203,8 +203,6 @@
         <div class="start-spacer"></div>
 
         <div class="start-footer">
-          <div id="start-lives-badge" class="lives-badge"></div>
-
           <button id="btn-play" class="px-btn px-btn-pink" type="button">
             <span>ИГРАТЬ</span>
             <span class="px-play-tri" aria-hidden="true">▶</span>
@@ -229,12 +227,14 @@
           <button id="btn-invite" class="px-btn px-btn-peach" type="button">
             <span>ПРИГЛАСИ ДРУГА И ПОЛУЧИ 10 ЖИЗНЕЙ</span>
           </button>
-          <div id="invite-count" class="invite-count hidden">Друзей приглашено: 0</div>
-          <button id="btn-admin" class="px-btn-ghost hidden" type="button">АДМИНКА</button>
-
+          <div id="start-lives-badge" class="lives-badge"></div>
           <div id="start-lock-note" class="lock-note hidden">
             Лимит на сегодня исчерпан • <span id="start-timer">24:00:00</span>
           </div>
+
+          <div id="invite-count" class="invite-count hidden">Друзей приглашено: 0</div>
+          <button id="btn-admin" class="px-btn-ghost hidden" type="button">АДМИНКА</button>
+
         </div>
       </section>
 
@@ -427,7 +427,7 @@
   /* Do not load telegram-web-app.js synchronously: if telegram.org hangs, the page stays blank.
      Give it 1.5s, then start the game either way. */
   (function () {
-    var VERSION = '30';
+    var VERSION = '31';
     var files = [
       'js/sprites.min.js?v=' + VERSION,
       'js/audio.min.js?v=' + VERSION,

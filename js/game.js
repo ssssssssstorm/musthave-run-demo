@@ -633,6 +633,94 @@
   let SUN_CX = 98;
   let SUN_CY = 128;
 
+  let menuTopLimit = 0;
+
+  function rebuildNightMenuBackground() {
+    // 4. Night Vice City Sky + Pixel Distant Skyline + Wet Asphalt (Main Menu)
+    nightBgCanvas = document.createElement('canvas');
+    nightBgCanvas.width = W;
+    nightBgCanvas.height = H;
+    const nctx = nightBgCanvas.getContext('2d');
+    nctx.imageSmoothingEnabled = false;
+    renderDitheredGradient(nctx, W, MENU_GROUND_Y, [
+      { y: 0.00, col: hexToRgb('#090316') },
+      { y: 0.25, col: hexToRgb('#15082E') },
+      { y: 0.55, col: hexToRgb('#280E47') },
+      { y: 0.80, col: hexToRgb('#431559') },
+      { y: 1.00, col: hexToRgb('#611B66') },
+    ]);
+    // Distant pixel-art night towers flanking the street
+    const farNightPts = [
+      { x: 0, w: 22, h: 36, roof: 'step' },
+      { x: 20, w: 18, h: 52, roof: 'spire' },
+      { x: 36, w: 20, h: 28, roof: 'notch' },
+      { x: W - 62, w: 20, h: 34, roof: 'notch' },
+      { x: W - 44, w: 22, h: 54, roof: 'step' },
+      { x: W - 24, w: 24, h: 32, roof: 'gable' },
+    ];
+    const nightPal = {
+      outline: '#0F0520',
+      base: '#210B3B',
+      hi: '#451A66',
+      shade: '#16072A',
+      winA: '#FF6CA8',
+      winB: '#FFD166',
+      winOff: '#120524',
+    };
+    for (const b of farNightPts) {
+      drawPixelBuilding(nctx, b.x, MENU_GROUND_Y, b.w, b.h, b, nightPal);
+      const top = MENU_GROUND_Y - b.h;
+      nctx.fillStyle = '#EAF6FF';
+      nctx.fillRect(b.x, top, b.w, 2);
+      nctx.fillStyle = '#C5E4FF';
+      nctx.fillRect(b.x + 1, top + 2, Math.max(1, b.w - 2), 1);
+    }
+
+    // Sidewalk & Wet Asphalt Road
+    const roadH = H - MENU_GROUND_Y;
+    const roadImg = document.createElement('canvas');
+    roadImg.width = W;
+    roadImg.height = roadH;
+    renderDitheredGradient(roadImg.getContext('2d'), W, roadH, [
+      { y: 0.00, col: hexToRgb('#3D204F') },
+      { y: 0.05, col: hexToRgb('#2A133C') },
+      { y: 0.14, col: hexToRgb('#180A26') },
+      { y: 0.35, col: hexToRgb('#12071E') },
+      { y: 1.00, col: hexToRgb('#090312') },
+    ]);
+    nctx.drawImage(roadImg, 0, MENU_GROUND_Y);
+    nctx.fillStyle = '#5B2D6E';
+    nctx.fillRect(0, MENU_GROUND_Y, W, 1);
+    nctx.fillStyle = '#140822';
+    nctx.fillRect(0, MENU_GROUND_Y + 7, W, 1);
+    for (let tx = 0; tx < W; tx += 22) {
+      nctx.fillStyle = '#140822';
+      nctx.fillRect(tx, MENU_GROUND_Y + 1, 1, 6);
+    }
+    for (let lx = 8; lx < W; lx += 24) {
+      nctx.fillStyle = '#4A244C';
+      nctx.fillRect(lx, MENU_GROUND_Y + 28, 12, 1);
+    }
+
+  }
+
+  function syncMenuLayout() {
+    if (!screenStart || screenStart.classList.contains('hidden')) return;
+    const cr = canvas.getBoundingClientRect();
+    const pr = btnPlay.getBoundingClientRect();
+    if (!cr.height || !pr.height) return;
+    const toLogical = H / cr.height;
+    const playTop = (pr.top - cr.top) * toLogical;
+    // Keep the corgi and its shadow above the first menu button on every viewport.
+    const next = Math.min(GROUND_Y, Math.floor(playTop - 8 * toLogical));
+    const tr = topControls.getBoundingClientRect();
+    menuTopLimit = Math.ceil((tr.bottom - cr.top + 10) * toLogical);
+    if (next !== MENU_GROUND_Y) {
+      MENU_GROUND_Y = next;
+      rebuildNightMenuBackground();
+    }
+  }
+
   function rebuildStaticCanvases() {
     SUN_CX = Math.round(W * 0.5);
     SUN_CY = Math.round(GROUND_Y * 0.50);
@@ -713,71 +801,7 @@
       { y: 1.00, col: hexToRgb('#311748') },
     ]);
 
-    // 4. Night Vice City Sky + Pixel Distant Skyline + Wet Asphalt (Main Menu)
-    nightBgCanvas = document.createElement('canvas');
-    nightBgCanvas.width = W;
-    nightBgCanvas.height = H;
-    const nctx = nightBgCanvas.getContext('2d');
-    nctx.imageSmoothingEnabled = false;
-    renderDitheredGradient(nctx, W, MENU_GROUND_Y, [
-      { y: 0.00, col: hexToRgb('#090316') },
-      { y: 0.25, col: hexToRgb('#15082E') },
-      { y: 0.55, col: hexToRgb('#280E47') },
-      { y: 0.80, col: hexToRgb('#431559') },
-      { y: 1.00, col: hexToRgb('#611B66') },
-    ]);
-    // Distant pixel-art night towers flanking the street
-    const farNightPts = [
-      { x: 0, w: 22, h: 36, roof: 'step' },
-      { x: 20, w: 18, h: 52, roof: 'spire' },
-      { x: 36, w: 20, h: 28, roof: 'notch' },
-      { x: W - 62, w: 20, h: 34, roof: 'notch' },
-      { x: W - 44, w: 22, h: 54, roof: 'step' },
-      { x: W - 24, w: 24, h: 32, roof: 'gable' },
-    ];
-    const nightPal = {
-      outline: '#0F0520',
-      base: '#210B3B',
-      hi: '#451A66',
-      shade: '#16072A',
-      winA: '#FF6CA8',
-      winB: '#FFD166',
-      winOff: '#120524',
-    };
-    for (const b of farNightPts) {
-      drawPixelBuilding(nctx, b.x, MENU_GROUND_Y, b.w, b.h, b, nightPal);
-      const top = MENU_GROUND_Y - b.h;
-      nctx.fillStyle = '#EAF6FF';
-      nctx.fillRect(b.x, top, b.w, 2);
-      nctx.fillStyle = '#C5E4FF';
-      nctx.fillRect(b.x + 1, top + 2, Math.max(1, b.w - 2), 1);
-    }
-
-    // Sidewalk & Wet Asphalt Road
-    const roadH = H - MENU_GROUND_Y;
-    const roadImg = document.createElement('canvas');
-    roadImg.width = W;
-    roadImg.height = roadH;
-    renderDitheredGradient(roadImg.getContext('2d'), W, roadH, [
-      { y: 0.00, col: hexToRgb('#3D204F') },
-      { y: 0.05, col: hexToRgb('#2A133C') },
-      { y: 0.14, col: hexToRgb('#180A26') },
-      { y: 0.35, col: hexToRgb('#12071E') },
-      { y: 1.00, col: hexToRgb('#090312') },
-    ]);
-    nctx.drawImage(roadImg, 0, MENU_GROUND_Y);
-    nctx.fillStyle = '#5B2D6E';
-    nctx.fillRect(0, MENU_GROUND_Y, W, 1);
-    nctx.fillStyle = '#140822';
-    nctx.fillRect(0, MENU_GROUND_Y + 7, W, 1);
-    for (let tx = 0; tx < W; tx += 22) {
-      nctx.fillStyle = '#140822';
-      nctx.fillRect(tx, MENU_GROUND_Y + 1, 1, 6);
-    }
-    for (let lx = 8; lx < W; lx += 24) {
-      nctx.fillStyle = '#4A244C';
-      nctx.fillRect(lx, MENU_GROUND_Y + 28, 12, 1);
-    }
+    rebuildNightMenuBackground();
 
     // 5. Crisp Bayer-Dithered Pixel Corner Vignette (zero smooth gradients!)
     vignetteCanvas = document.createElement('canvas');
@@ -3873,6 +3897,7 @@
   }
 
   function renderNightMenuScene() {
+    syncMenuLayout();
     ctx.drawImage(nightBgCanvas, 0, 0);
 
     // Twinkling night stars
@@ -3912,7 +3937,9 @@
     const mt = WORLD.menuTime;
 
     // 8-bit Pixel-Art Storefront (1px dark outline, staggered pixel bricks, stepped gable!)
-    const bH = Math.min(92, Math.max(72, MENU_GROUND_Y - 104));
+    // Shorten only the empty upper facade when the available menu height is limited.
+    const bH = Math.min(92, Math.max(64, MENU_GROUND_Y - 104),
+      Math.max(64, MENU_GROUND_Y - menuTopLimit - 64));
     const bW = Math.min(132, W - 36);
     const bX = cx - Math.floor(bW / 2) + 4;
     const bTop = MENU_GROUND_Y - bH;
@@ -4071,7 +4098,7 @@
     // Big Pixel Neon Sign "MUSTHAVE" + "RUN" mounted cleanly above storefront
     const signW = Math.min(144, W - 24);
     const signH = 56;
-    const signY = Math.max(34, bTop - 64);
+    const signY = Math.max(Math.min(34, menuTopLimit || 34), bTop - 64);
     const signX = cx - Math.floor(signW / 2);
 
     // Mounting struts
