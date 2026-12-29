@@ -4929,17 +4929,26 @@
     }
   }
 
+  const SANTA_SLEIGH_IMG = new Image();
+  let santaSleighReady = false;
+  SANTA_SLEIGH_IMG.onload = () => { santaSleighReady = true; };
+  SANTA_SLEIGH_IMG.src = 'assets/santa-sleigh.png?v=27';
+
   function drawSantaSleigh(baseY) {
-    if (!SANTA_FLY.active || !MH_SPRITES.ambient.santaSleigh) return;
-    const spr = MH_SPRITES.ambient.santaSleigh;
+    const spr = santaSleighReady ? SANTA_SLEIGH_IMG : (MH_SPRITES.ambient && MH_SPRITES.ambient.santaSleigh);
+    if (!SANTA_FLY.active || !spr) return;
+    const dw = 90;
+    const srcW = spr.naturalWidth || spr.width;
+    const srcH = spr.naturalHeight || spr.height;
+    const dh = Math.max(1, Math.round(srcH * dw / srcW));
     const sx = Math.round(SANTA_FLY.x);
     const sy = Math.round(baseY + Math.sin(WORLD.time * 2.4) * 3);
-    for (let t = 1; t <= 4; t++) {
-      ctx.fillStyle = t % 2 ? 'rgba(255, 209, 0, 0.55)' : 'rgba(255, 249, 242, 0.45)';
-      ctx.fillRect(sx - t * 4, sy + 9 + ((t + Math.floor(WORLD.time * 8)) % 2), 1, 1);
+    for (let t = 1; t <= 5; t++) {
+      ctx.fillStyle = t % 2 ? 'rgba(255, 209, 0, 0.62)' : 'rgba(255, 249, 242, 0.48)';
+      ctx.fillRect(sx - t * 3, sy + dh - 6 + ((t + Math.floor(WORLD.time * 8)) % 2), 1, 1);
     }
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(spr, sx, sy, spr.width, spr.height);
+    ctx.drawImage(spr, sx, sy, dw, dh);
   }
 
   function drawWinterSnow() {

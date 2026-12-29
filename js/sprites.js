@@ -1487,17 +1487,23 @@ function bakeCorgiSkin(rows, skinKey, poseType) {
       const isGinger = (ch0 === 'O' || ch0 === 'D' || ch0 === 'L');
       const isWhiteFur = (ch0 === 'W' || ch0 === 'S');
 
-      if (skinKey === 'santa' && inTorsoX && inTorsoY && (isGinger || (isWhiteFur && y < pawY - 1))) {
-        // Red Santa coat + white fur collar + crisp BLACK BELT with GOLD BUCKLE (no bulge!)
-        if (x >= neckX - 1) {
+      if (skinKey === 'santa' && y >= torsoTopY && y <= pawY && x <= neckX && (isGinger || isWhiteFur) && ch0 !== 'K') {
+        // One continuous crimson coat inside the body outline.
+        // Ginger tail stays natural and peeks out behind a 1px white rear trim.
+        const tailLimit = minX + (poseType === 'hero' ? 3 : 2);
+        const rearTrimX = tailLimit + 1;
+        const collarX = neckX - 1;
+        const coatLeft = rearTrimX + 1;
+        if (x <= tailLimit) {
+          // keep original tail color
+        } else if (x === rearTrimX || x >= collarX || y >= pawY - 0) {
           col = '#FFF9F2';
-        } else if (x === minX + 5 || x === minX + 6) {
+        } else if (x >= coatLeft && x < collarX) {
+          const beltX = Math.round((coatLeft + collarX - 1) / 2);
           const midY = Math.floor((torsoTopY + pawY) / 2);
-          col = (y === midY || y === midY - 1) ? '#FFD100' : '#140C1C';
-        } else if (y === pawY) {
-          col = '#FFF9F2';
-        } else {
-          col = (ch0 === 'D' || y >= pawY - 1) ? '#A81732' : '#E62E4D';
+          col = (ch0 === 'D') ? '#B81D3A' : '#E62E4D';
+          if (x === beltX && y < pawY) col = '#140C1C';
+          if ((x === beltX || x === beltX + 1) && (y === midY || y === midY - 1) && y < pawY) col = '#FFD100';
         }
       } else if (skinKey === 'sweater' && inTorsoX && inTorsoY && isGinger && x >= minX + 3) {
         // Cozy red knitted sweater with crisp white pixel snowflake
