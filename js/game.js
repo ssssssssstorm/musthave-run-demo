@@ -746,6 +746,11 @@
     };
     for (const b of farNightPts) {
       drawPixelBuilding(nctx, b.x, MENU_GROUND_Y, b.w, b.h, b, nightPal);
+      const top = MENU_GROUND_Y - b.h;
+      nctx.fillStyle = '#EAF6FF';
+      nctx.fillRect(b.x, top, b.w, 2);
+      nctx.fillStyle = '#C5E4FF';
+      nctx.fillRect(b.x + 1, top + 2, Math.max(1, b.w - 2), 1);
     }
 
     // Sidewalk & Wet Asphalt Road
@@ -967,6 +972,7 @@
     for (const b of towers) {
       drawPixelBuilding(sctx, b.x, 60, b.w, b.h, b, pal);
     }
+    paintSnowCaps(sctx, c);
     return c;
   })();
 
@@ -1027,6 +1033,7 @@
         MID_NEON_SIGNS.push({ x: b.x + 3, y: top + 4, w: 14, h: 5, kind: 'BAR' });
       }
     }
+    paintSnowCaps(sctx, c);
     return c;
   })();
 
@@ -3733,9 +3740,13 @@
   // Somersault frames: jump pose (+ santa hat) rotated in 45-degree nearest-neighbour steps, pre-baked once
   const flipFrames = {};
   function getFlipFrame(step, hat) {
-    const key = step + (hat ? 'h' : 'n');
+    const skinKey = getActiveSkinKey();
+    const key = skinKey + ':' + step + (hat ? 'h' : 'n');
     if (flipFrames[key]) return flipFrames[key];
-    const spr = MH_SPRITES.corgi.jump;
+    const skinSet = (MH_SPRITES.getCorgiSkin ? MH_SPRITES.getCorgiSkin(skinKey) : MH_SPRITES.corgi);
+    const spr = skinSet.jump || MH_SPRITES.corgi.jump;
+    const padL = skinSet.padL || 0;
+    const padT = skinSet.padT || 0;
     const M = 6;
     let cw = spr.width + M * 2;
     let ch = spr.height + M * 2;
@@ -3749,7 +3760,7 @@
     const ox = Math.floor((cw - spr.width) / 2);
     const oy = Math.floor((ch - spr.height) / 2);
     cctx.drawImage(spr, ox, oy);
-    if (hat) cctx.drawImage(MH_SPRITES.santaHat, ox + HAT_ANCHORS.jump.x, oy + HAT_ANCHORS.jump.y);
+    if (hat && skinKey === 'cap') cctx.drawImage(MH_SPRITES.santaHat, ox + padL + HAT_ANCHORS.jump.x, oy + padT + HAT_ANCHORS.jump.y);
     let D = Math.ceil(Math.hypot(cw, ch));
     if (D % 2) D += 1;
     const out = document.createElement('canvas');
@@ -3911,6 +3922,12 @@
     ctx.fillRect(bX + 8, bTop - 6, bW - 16, 6);
     ctx.fillStyle = '#FF4A8D';
     ctx.fillRect(bX + 8, bTop - 6, bW - 16, 1);
+    ctx.fillStyle = '#EAF6FF';
+    ctx.fillRect(bX + 7, bTop - 8, bW - 14, 2);
+    ctx.fillStyle = '#C5E4FF';
+    ctx.fillRect(bX + 9, bTop - 6, bW - 18, 1);
+    ctx.fillStyle = '#EAF6FF';
+    ctx.fillRect(bX, bTop - 1, bW, 2);
 
     // Outer 1px pixel outline & base facade
     ctx.fillStyle = '#0E041A';
@@ -3951,6 +3968,10 @@
       ctx.fillStyle = isPink ? '#C82868' : '#240C3B';
       ctx.fillRect(ax + 1, awY + 6, Math.max(1, stripeW - 2), 1);
     }
+    ctx.fillStyle = '#EAF6FF';
+    ctx.fillRect(bX + 5, awY - 2, bW - 10, 2);
+    drawPixelGarland(bX + 6, bX + bW - 8, awY + 7, 0.4);
+    drawChristmasTree(bX + bW + 2, MENU_GROUND_Y, 1);
 
     // Dark pixel-framed doorway alcove behind corgi (clean silhouette!)
     const doorX = cx - 46;
@@ -4027,6 +4048,8 @@
     // Curved neck & lantern head
     ctx.fillStyle = '#0E041A';
     ctx.fillRect(lampX, lampTop - 2, 9, 4);
+    ctx.fillStyle = '#EAF6FF';
+    ctx.fillRect(lampX - 1, lampTop - 3, 10, 2);
     ctx.fillRect(lampX + 5, lampTop + 1, 5, 4);
     if (lampOn) {
       ctx.fillStyle = '#FFE082';
@@ -4463,6 +4486,16 @@
       ctx.drawImage(MH_SPRITES.ambient.birdNear[fr], Math.round(b.x), Math.round(b.y));
     }
 
+    // New Year garlands and Christmas trees in the scrolling midground
+    const decorX = Math.round(WORLD.scrollSkyline);
+    for (let tx = -decorX; tx < W; tx += MID_SKY_W) {
+      drawPixelGarland(tx + 8, tx + 70, midY + 18, 0.2);
+      drawPixelGarland(tx + 150, tx + 230, midY + 14, 1.4);
+      drawPixelGarland(tx + 250, tx + 326, midY + 20, 2.6);
+      drawChristmasTree(tx + 78, GROUND_Y - 1, 1);
+      drawChristmasTree(tx + 236, GROUND_Y - 1, 1);
+    }
+
     // Swaying 1x pixel palms (snapped to whole logical pixels)
     const px = Math.round(WORLD.scrollPalms);
     for (let i = -1; i < Math.ceil(W / 70) + 1; i++) {
@@ -4483,6 +4516,14 @@
     }
 
     drawSoftGround();
+    // Snowy frost along the curb, kept thin so obstacles stay readable
+    ctx.fillStyle = 'rgba(234, 246, 255, 0.78)';
+    for (let x = 0; x < W; x += 3) {
+      const hgt = (x % 9 === 0) ? 2 : 1;
+      ctx.fillRect(x, GROUND_Y, 2, hgt);
+    }
+    ctx.fillStyle = 'rgba(197, 228, 255, 0.55)';
+    for (let x = 1; x < W; x += 7) ctx.fillRect(x, GROUND_Y + 2, 3, 1);
   }
 
   function drawCoalSmoke(x, y) {
@@ -4644,6 +4685,7 @@
 
     const quakeOff = quakeOffset();
     drawSunsetBackdrop();
+    drawWinterSnow();
 
     // Draw Obstacles (1x, deep #140C1C silhouette pops cleanly!)
     for (const o of WORLD.obstacles) {
@@ -4893,14 +4935,16 @@
   // NEW YEAR AMBIENT: SUBTLE FALLING SNOW + FLYING SANTA SLEIGH
   // ============================================================
   const SNOWFLAKES = [];
-  for (let i = 0; i < 34; i++) {
+  for (let i = 0; i < 96; i++) {
+    const layer = i % 6 === 0 ? 2 : (i % 3 === 0 ? 1 : 0);
     SNOWFLAKES.push({
       x: (i * 37) % 240,
       y: (i * 53) % 420,
-      vy: 9 + (i % 4) * 5,
-      size: i % 5 === 0 ? 2 : 1,
+      vy: layer === 0 ? 8 + (i % 3) * 3 : layer === 1 ? 14 + (i % 4) * 3 : 20 + (i % 3) * 4,
+      size: layer === 2 ? 3 : layer === 1 ? 2 : 1,
+      layer,
       phase: i * 1.13,
-      alpha: i % 5 === 0 ? 0.52 : 0.34,
+      sway: layer === 0 ? 2.2 : layer === 1 ? 5.5 : 7.5,
     });
   }
   const SANTA_FLY = { active: false, x: -80, y: 28, speed: 22, cooldown: 5.5 };
@@ -4909,7 +4953,7 @@
     for (let i = 0; i < SNOWFLAKES.length; i++) {
       const f = SNOWFLAKES[i];
       f.y += f.vy * dt;
-      f.x += Math.sin(WORLD.time * 1.2 + f.phase) * 4.5 * dt;
+      f.x += Math.sin(WORLD.time * (f.layer === 2 ? 0.8 : 1.2) + f.phase) * (f.sway || 4.5) * dt;
       if (f.y > H + 4) { f.y = -3; f.x = (f.x + 73) % Math.max(160, W); }
       if (f.x < -4) f.x = W + 2;
       if (f.x > W + 4) f.x = -2;
@@ -4954,10 +4998,82 @@
   function drawWinterSnow() {
     for (let i = 0; i < SNOWFLAKES.length; i++) {
       const f = SNOWFLAKES[i];
-      if (f.x < 0 || f.x >= W || f.y < 0 || f.y >= H) continue;
-      ctx.fillStyle = f.size === 2 ? 'rgba(255,249,242,0.52)' : 'rgba(220,236,255,0.34)';
-      ctx.fillRect(Math.round(f.x), Math.round(f.y), f.size, f.size);
+      const x = Math.round(f.x);
+      const y = Math.round(f.y);
+      if (x < -2 || x >= W + 2 || y < -2 || y >= H + 2) continue;
+      if (f.layer === 2) {
+        ctx.fillStyle = 'rgba(255,249,242,0.62)';
+        ctx.fillRect(x, y, 1, 1);
+        ctx.fillRect(x - 1, y, 1, 1);
+        ctx.fillRect(x + 1, y, 1, 1);
+        ctx.fillRect(x, y - 1, 1, 1);
+        ctx.fillRect(x, y + 1, 1, 1);
+      } else if (f.layer === 1) {
+        ctx.fillStyle = 'rgba(234,246,255,0.55)';
+        ctx.fillRect(x, y, 2, 2);
+      } else {
+        ctx.fillStyle = 'rgba(220,236,255,0.38)';
+        ctx.fillRect(x, y, 1, 1);
+      }
     }
+  }
+
+  function paintSnowCaps(target, canvas) {
+    const w = canvas.width;
+    const h = canvas.height;
+    const data = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+    for (let x = 0; x < w; x++) {
+      let top = -1;
+      for (let y = 0; y < h; y++) {
+        if (data[(y * w + x) * 4 + 3] > 20) { top = y; break; }
+      }
+      if (top < 0 || top > h - 4) continue;
+      target.fillStyle = '#EAF6FF';
+      target.fillRect(x, top, 1, 2);
+      if ((x & 3) !== 0) {
+        target.fillStyle = '#C5E4FF';
+        target.fillRect(x, top + 2, 1, 1);
+      }
+    }
+  }
+
+  function drawPixelGarland(x0, x1, y, phase) {
+    const colors = ['#FFD100', '#FF4A8D', '#4CE6FF', '#47E68A'];
+    const span = Math.max(8, x1 - x0);
+    ctx.fillStyle = '#1A3A28';
+    for (let x = x0; x <= x1; x++) {
+      const sag = Math.round(Math.sin(((x - x0) / span) * Math.PI) * 3);
+      ctx.fillRect(x, y + sag, 1, 1);
+    }
+    let i = 0;
+    for (let x = x0 + 2; x < x1; x += 5) {
+      const sag = Math.round(Math.sin(((x - x0) / span) * Math.PI) * 3);
+      const on = Math.sin(WORLD.time * 5 + phase + i) > -0.35;
+      ctx.fillStyle = on ? colors[i % colors.length] : '#3A2450';
+      ctx.fillRect(x, y + sag + 1, 2, 2);
+      i++;
+    }
+  }
+
+  function drawChristmasTree(x, baseY, scale) {
+    const s = scale || 1;
+    const px = (dx, dy, w, h, col) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(Math.round(x + dx * s), Math.round(baseY + dy * s), Math.max(1, w * s), Math.max(1, h * s));
+    };
+    px(5, -2, 3, 2, '#6B3A1E');
+    px(2, -8, 9, 6, '#1F8F45');
+    px(3, -13, 7, 5, '#27A852');
+    px(4, -17, 5, 4, '#3ED568');
+    px(6, -20, 1, 3, '#FFD100');
+    px(5, -19, 3, 1, '#FFD100');
+    const lights = [[4, -6, '#FF4A8D'], [8, -7, '#FFD100'], [5, -11, '#4CE6FF'], [7, -15, '#FF4A8D']];
+    lights.forEach((L, i) => {
+      const on = Math.sin(WORLD.time * 6 + i * 1.7 + x) > -0.2;
+      px(L[0], L[1], 1, 1, on ? L[2] : '#146E36');
+    });
+    px(1, -8, 11, 1, '#EAF6FF');
+    px(3, -13, 7, 1, '#EAF6FF');
   }
 
   // Staging-only Preview Toolbar (active ONLY when ?preview=1)

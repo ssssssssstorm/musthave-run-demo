@@ -1432,7 +1432,7 @@ const SKIN_SWEATER_HAT = [
 ];
 
 function isBodyPose(poseType) {
-  return poseType === 'hero' || poseType === 'run' || poseType === 'jump' || poseType === 'crouch' || poseType === 'slide' || poseType === 'side' || poseType === 'sleep';
+  return poseType === 'hero' || poseType === 'run' || poseType === 'jump' || poseType === 'crouch' || poseType === 'slide' || poseType === 'side' || poseType === 'sleep' || poseType === 'front' || poseType === 'back';
 }
 
 // Bake a skinned version of any corgi sprite matrix (preserving crisp 1x1 pixel art & strictly 4 legs!)
