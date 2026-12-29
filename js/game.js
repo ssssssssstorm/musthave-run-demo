@@ -1216,27 +1216,8 @@
   // ============================================================
   // HAT ANCHOR TABLE
   // ============================================================
-  const HAT_ANCHORS = {
-    hero: { x: 14, y: -2 },
-    heroWag: { x: 14, y: -2 },
-    front: { x: 6, y: -3 },
-    backA: { x: 5, y: -3 },
-    backB: { x: 5, y: -3 },
-    backRight: { x: 9, y: -3 },
-    frontRight: { x: 6, y: -3 },
-    sideRight: { x: 15, y: -2 },
-    run0: { x: 15, y: -2 },
-    run1: { x: 15, y: -1 },
-    run2: { x: 15, y: -1 },
-    run3: { x: 15, y: -1 },
-    run4: { x: 15, y: -2 },
-    run5: { x: 15, y: -1 },
-    crouch: { x: 15, y: -1 },
-    jump: { x: 15, y: -2 },
-    sleep: { x: 24, y: -1 },
-    slide0: { x: 19, y: -4 },
-    slide1: { x: 19, y: -4 },
-  };
+  const HAT_ANCHORS = MH_SPRITES.capAnchors;
+  const CAP_SPR = MH_SPRITES.capArt;
 
   function getActiveSkinKey() {
     return (saveState && saveState.activeSkin) || (saveState && saveState.santaHat ? 'cap' : 'default');
@@ -1257,13 +1238,13 @@
       sprite = sprites.slide[parseInt(poseKey.slice(5), 10) || 0];
     } else if (poseKey === 'sideLeft') {
       sprite = sprites.sideLeft;
-      anchor = { x: MH_SPRITES.corgi.sideLeft.width - HAT_ANCHORS.sideRight.x - MH_SPRITES.santaHat.width, y: HAT_ANCHORS.sideRight.y };
+      anchor = { x: MH_SPRITES.corgi.sideLeft.width - HAT_ANCHORS.sideRight.x - CAP_SPR.width, y: HAT_ANCHORS.sideRight.y };
     } else if (poseKey === 'frontLeft') {
       sprite = sprites.frontLeft;
-      anchor = { x: MH_SPRITES.corgi.frontLeft.width - HAT_ANCHORS.frontRight.x - MH_SPRITES.santaHat.width, y: HAT_ANCHORS.frontRight.y };
+      anchor = { x: MH_SPRITES.corgi.frontLeft.width - HAT_ANCHORS.frontRight.x - CAP_SPR.width, y: HAT_ANCHORS.frontRight.y };
     } else if (poseKey === 'backLeft') {
       sprite = sprites.backLeft;
-      anchor = { x: MH_SPRITES.corgi.backLeft.width - HAT_ANCHORS.backRight.x - MH_SPRITES.santaHat.width, y: HAT_ANCHORS.backRight.y };
+      anchor = { x: MH_SPRITES.corgi.backLeft.width - HAT_ANCHORS.backRight.x - CAP_SPR.width, y: HAT_ANCHORS.backRight.y };
     } else if (sprites[poseKey]) {
       sprite = sprites[poseKey];
     }
@@ -1273,7 +1254,7 @@
     targetCtx.drawImage(sprite, px - padL * scale, py - padT * scale, sprite.width * scale, sprite.height * scale);
 
     if (skinKey === 'cap') {
-      const hat = MH_SPRITES.santaHat;
+      const hat = CAP_SPR;
       targetCtx.drawImage(
         hat,
         px + anchor.x * scale,
@@ -2882,7 +2863,7 @@
       const oy = Math.floor((32 - spr.height) / 2) + (sk.key === 'cap' ? 2 : 0);
       cctx.drawImage(spr, ox, oy);
       if (sk.key === 'cap') {
-        cctx.drawImage(MH_SPRITES.santaHat, ox + HAT_ANCHORS.hero.x, oy + HAT_ANCHORS.hero.y);
+        cctx.drawImage(CAP_SPR, ox + HAT_ANCHORS.hero.x, oy + HAT_ANCHORS.hero.y);
       }
       btn.appendChild(cv);
       const nm = document.createElement('div');
@@ -3786,7 +3767,7 @@
     const ox = Math.floor((cw - spr.width) / 2);
     const oy = Math.floor((ch - spr.height) / 2);
     cctx.drawImage(spr, ox, oy);
-    if (hat && skinKey === 'cap') cctx.drawImage(MH_SPRITES.santaHat, ox + padL + HAT_ANCHORS.jump.x, oy + padT + HAT_ANCHORS.jump.y);
+    if (hat && skinKey === 'cap') cctx.drawImage(CAP_SPR, ox + padL + HAT_ANCHORS.jump.x, oy + padT + HAT_ANCHORS.jump.y);
     let D = Math.ceil(Math.hypot(cw, ch));
     if (D % 2) D += 1;
     const out = document.createElement('canvas');

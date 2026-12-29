@@ -1431,195 +1431,485 @@ const SKIN_SWEATER_HAT = [
   '..KKKKKKK...',
 ];
 
-function isBodyPose(poseType) {
-  return poseType === 'hero' || poseType === 'run' || poseType === 'jump' || poseType === 'crouch' || poseType === 'slide' || poseType === 'side' || poseType === 'sleep' || poseType === 'front' || poseType === 'back';
-}
+// Explicit anatomy for every corgi frame. Coordinates refer to the original sprite matrix.
+// body rows are inclusive spans; tails and paws outside these spans retain their natural fur.
+const CORGI_ANATOMY = (() => {
+  const map = new Map();
+  function add(rows, view, hx, crown, nose, top, bottom, left, right, options = {}) {
+    const spans = {};
+    for (let y = top; y <= bottom; y++) spans[y] = [left, right];
+    if (options.extra) Object.assign(spans, options.extra);
+    map.set(rows, {
+      view, hx, crown, nose, spans,
+      exclude: options.exclude || [],
+      hoodLeft: options.hoodLeft ?? (hx - 9),
+      hoodBottom: options.hoodBottom ?? (crown + 2),
+    });
+  }
 
-// Bake a skinned version of any corgi sprite matrix (preserving crisp 1x1 pixel art & strictly 4 legs!)
+  for (const rows of [CORGI_HERO, CORGI_HERO_WAG, CORGI_HERO_BLINK, CORGI_HERO_YAWN]) {
+    const wag = rows === CORGI_HERO_WAG;
+    add(rows, 'hero', 18, 5, [18, 9], 12, 18, 3, 11, {
+      hoodLeft: 11,
+      hoodBottom: 6,
+      exclude: wag
+        ? [[0, 4, 0, 13]]
+        : [[0, 3, 0, 14]],
+      // Cover the chest beneath the chin so the costume continues across the torso.
+      extra: {
+        15: [3, 23],
+        16: [3, 23],
+        17: [3, 22],
+        18: [3, 21],
+      },
+    });
+  }
+
+  add(CORGI_FRONT, 'front', 10, 5, [10, 9], 14, 20, 0, 23, {
+    hoodLeft: 0, hoodBottom: 6,
+    exclude: [[0, 2, 16, 19]],
+  });
+  add(CORGI_BACK_A, 'back', 10, 5, null, 9, 18, 0, 21, {
+    hoodLeft: 0, hoodBottom: 9,
+    exclude: [[10, 12, 10, 10], [9, 13, 11, 12], [9, 12, 13, 13], [10, 11, 14, 14]],
+  });
+  add(CORGI_BACK_B, 'back', 10, 5, null, 9, 18, 0, 21, {
+    hoodLeft: 0, hoodBottom: 9,
+    exclude: [[9, 11, 10, 10], [8, 12, 11, 12], [8, 11, 13, 13], [9, 10, 14, 14]],
+  });
+  add(CORGI_FRONT_RIGHT, 'front', 10, 5, [14, 9], 13, 17, 0, 19, {
+    hoodLeft: 2, hoodBottom: 7,
+    exclude: [[0, 4, 11, 15]],
+  });
+  add(CORGI_BACK_RIGHT,
+    'back', 11, 5, null, 9, 17, 0, 19, {
+      hoodLeft: 3, hoodBottom: 9,
+      exclude: [[0, 4, 11, 14]],
+    });
+
+  add(CORGI_SIDE_RIGHT, 'side', 20, 4, [26, 7], 6, 13, 4, 14);
+  add(CORGI_RUN_0, 'side', 20, 4, [26, 7], 6, 13, 4, 14);
+  add(CORGI_RUN_1, 'side', 20, 5, [26, 8], 7, 13, 4, 14);
+  add(CORGI_RUN_2, 'side', 20, 5, [26, 8], 3, 11, 4, 14);
+  add(CORGI_RUN_3, 'side', 20, 5, [26, 8], 8, 13, 4, 14);
+  add(CORGI_RUN_4, 'side', 20, 4, [26, 7], 5, 11, 4, 14);
+  add(CORGI_RUN_5, 'side', 20, 5, [26, 8], 6, 11, 4, 14);
+  add(CORGI_CROUCH, 'side', 20, 5, [26, 8], 5, 11, 4, 14);
+  add(CORGI_JUMP, 'side', 20, 4, [26, 7], 6, 11, 4, 14);
+  add(CORGI_SLEEP, 'side', 28, 6, [32, 8], 4, 9, 4, 22, {
+    hoodLeft: 23, hoodBottom: 7,
+  });
+  add(CORGI_SLIDE_A, 'side', 21, 2, [27, 3], 3, 6, 3, 17, {
+    hoodLeft: 16, hoodBottom: 2,
+  });
+  add(CORGI_SLIDE_B, 'side', 21, 2, [27, 3], 3, 6, 3, 17, {
+    hoodLeft: 16, hoodBottom: 2,
+  });
+  return map;
+})();
+
+const POSE_HEADWEAR = {
+  cap: [
+    '...KKKKK...',
+    '..KRRRRRKK.',
+    '.KRRRRRRRW.',
+    '.KRRRRRRHWW',
+    'KWWWWWWWWK.',
+    '.KKKKKKKK..',
+  ],
+  santa: [
+    '...KKKKK...',
+    '..KRRRRRKK.',
+    '.KRRRRRRRW.',
+    '.KRRRRRRHWW',
+    'KWWWWWWWWK.',
+    '.KKKKKKKK..',
+  ],
+  sweater: [
+    '....KWK....',
+    '...KWWWK...',
+    '..KRRRRRK..',
+    '.KRRWRRRRK.',
+    '.KRRRRWRRK.',
+    'KWWWWWWWWWK',
+    '.KKKKKKKKK.',
+  ],
+  snowman: [
+    '..KKKKKKK..',
+    '..KXKKKXK..',
+    '..KXKKKXK..',
+    '..KRRRRRK..',
+    'KKKKKKKKKKK',
+    '.KKKKKKKKK.',
+  ],
+  tree: [
+    '...K...',
+    '..KYK..',
+    'KKYYWKK',
+    'KYYYYYK',
+    '.KYYYK.',
+    '.KYKYK.',
+    '..K.K..',
+  ],
+  reindeer: [
+    '.K..K...K..K.',
+    'KNKNK...KNKNK',
+    '.KNNK...KNNK.',
+    '..KNK...KNK..',
+    '..KNK...KNK..',
+    '..KNKKKKKNK..',
+  ],
+};
+
+// Use the existing base art palette, extended with snowman highlights.
+const POSE_HAT_COLORS = Object.assign({}, SKIN_COLORS, { X: '#4A3A5C', N: '#C9823E' });
+
+const TINT_SNOW = '#E8D6D8';
+
 function bakeCorgiSkin(rows, skinKey, poseType) {
   if (skinKey === 'default' || skinKey === 'cap') return bakeSprite(rows);
+  const a = CORGI_ANATOMY.get(rows);
+  if (!a) return bakeSprite(rows);
+
   const h = rows.length;
   const w = Math.max(...rows.map(r => r.length));
-  const padL = 4;
-  const padT = 7;
-  const padR = 4;
-  const cw = w + padL + padR;
-  const ch = h + padT;
+  const padL = 4, padT = 7, padR = 4;
   const c = document.createElement('canvas');
-  c.width = cw;
-  c.height = ch;
+  c.width = w + padL + padR;
+  c.height = h + padT;
   const ctx = c.getContext('2d');
   ctx.imageSmoothingEnabled = false;
 
-  let minY = h, maxY = 0, minX = w, maxX = 0;
+  const at = (x, y) => (rows[y] && rows[y][x]) || '.';
+  const fur = (x, y) => 'ODLWS'.includes(at(x, y)) && at(x, y) !== '.';
+  const excluded = (x, y) => a.exclude.some(([x0, x1, y0, y1]) =>
+    x >= x0 && x <= x1 && y >= y0 && y <= y1);
+  const isBody = (x, y) => {
+    const span = a.spans[y];
+    return !!span && x >= span[0] && x <= span[1] && fur(x, y) && !excluded(x, y);
+  };
+  const px = (x, y, color) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x + padL, y + padT, 1, 1);
+  };
+  const inside = (x, y, color) => {
+    if (isBody(x, y)) px(x, y, color);
+  };
+
+  const K = '#140C1C', W = '#FFF9F2', R = '#E62E4D', H = '#A81732';
+  const G = '#3ED568', E = '#1F8F45', F = '#146E36', Y = '#FFD100';
+
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < rows[y].length; x++) {
-      if (rows[y][x] !== '.') {
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-      }
-    }
-  }
-  const bodyH = Math.max(1, maxY - minY + 1);
-  const bodyW = Math.max(1, maxX - minX + 1);
-  const neckX = poseType === 'hero' ? (minX + Math.floor(bodyW * 0.48))
-              : poseType === 'sleep' ? (minX + Math.floor(bodyW * 0.56))
-              : (minX + Math.floor(bodyW * 0.54));
-  const pawY = maxY - (poseType === 'sleep' ? 1 : 3);
-  const torsoTopY = minY + Math.floor(bodyH * (poseType === 'hero' ? 0.48 : 0.28));
-
-  function px(x, y, col) {
-    if (!col) return;
-    ctx.fillStyle = col;
-    ctx.fillRect(x + padL, y + padT, 1, 1);
-  }
-
-  for (let y = 0; y < h; y++) {
-    const row = rows[y];
-    for (let x = 0; x < row.length; x++) {
-      const ch0 = row[x];
-      if (ch0 === '.') continue;
-      let col = SKIN_COLORS[ch0];
-      const inTorsoX = isBodyPose(poseType) && x <= neckX && x >= minX + 2;
-      const inTorsoY = y >= torsoTopY && y <= pawY;
-      const isGinger = (ch0 === 'O' || ch0 === 'D' || ch0 === 'L');
-      const isWhiteFur = (ch0 === 'W' || ch0 === 'S');
-
-      if (skinKey === 'santa' && y >= torsoTopY && y <= pawY && x <= neckX && (isGinger || isWhiteFur) && ch0 !== 'K') {
-        // One continuous crimson coat inside the body outline.
-        // Ginger tail stays natural and peeks out behind a 1px white rear trim.
-        const tailLimit = minX + (poseType === 'hero' ? 3 : 2);
-        const rearTrimX = tailLimit + 1;
-        const collarX = neckX - 1;
-        const coatLeft = rearTrimX + 1;
-        if (x <= tailLimit) {
-          // keep original tail color
-        } else if (x === rearTrimX || x >= collarX || y >= pawY - 0) {
-          col = '#FFF9F2';
-        } else if (x >= coatLeft && x < collarX) {
-          const beltX = Math.round((coatLeft + collarX - 1) / 2);
-          const midY = Math.floor((torsoTopY + pawY) / 2);
-          col = (ch0 === 'D') ? '#B81D3A' : '#E62E4D';
-          if (x === beltX && y < pawY) col = '#140C1C';
-          if ((x === beltX || x === beltX + 1) && (y === midY || y === midY - 1) && y < pawY) col = '#FFD100';
-        }
-      } else if (skinKey === 'sweater' && inTorsoX && inTorsoY && isGinger && x >= minX + 3) {
-        // Cozy red knitted sweater with crisp white pixel snowflake
-        const cx = Math.floor((minX + 3 + neckX) / 2);
-        const cy = Math.floor((torsoTopY + pawY) / 2);
-        const dx = Math.abs(x - cx), dy = Math.abs(y - cy);
-        const isFlake = (dx === 0 && dy <= 2) || (dy === 0 && dx <= 2) || (dx === 1 && dy === 1);
-        const isTrim = (x === neckX || y === pawY) && ((x + y) & 1) === 0;
-        if (isFlake || isTrim) col = '#FFF9F2';
-        else col = (ch0 === 'D' || y >= pawY - 1) ? '#A81732' : '#E62E4D';
-      } else if (skinKey === 'tree' && inTorsoX && inTorsoY && (isGinger || (isWhiteFur && y < pawY))) {
-        // Green pine-tree cape with tidy pixel ornaments
-        const hash = (x * 13 + y * 29) % 19;
-        if (hash === 2) col = '#E62E4D';
-        else if (hash === 7) col = '#FFD100';
-        else if (hash === 12) col = '#4CE6FF';
-        else if (hash === 16) col = '#FF85B3';
-        else col = ((x + y) % 3 === 0) ? '#3ED568' : (y >= pawY - 1 ? '#146E36' : '#1F8F45');
-      } else if (skinKey === 'snowman' && inTorsoX && inTorsoY && isGinger && x >= minX + 3) {
-        // Client fix: white snowman cape keeping original ginger tail & 4 corgi paws + red scarf
-        if (x === neckX || x === neckX - 1) {
-          col = (y & 1) ? '#A81732' : '#E62E4D';
-        } else {
-          col = (ch0 === 'D' || y >= pawY - 1) ? '#DCE4EE' : '#FFF9F2';
-        }
-      } else if (skinKey === 'reindeer' && inTorsoX && inTorsoY && x >= neckX - 1 && x <= neckX) {
-        col = (y & 1) ? '#3ED568' : '#E62E4D';
-      } else if (skinKey === 'dino' && isBodyPose(poseType)) {
-        // Green dino onesie following the corgi's natural head/ear contour (no flat block!)
-        const isEarOrCrown = (x > neckX && y <= minY + 5 && (isGinger || ch0 === 'P'));
-        const isBodyArea = (x <= neckX && y >= torsoTopY - 1 && y <= pawY && (isGinger || (isWhiteFur && y < pawY)));
-        if (isEarOrCrown || isBodyArea) {
-          col = (ch0 === 'D' || y >= pawY - 1) ? '#1F8F45' : '#3ED568';
-        }
-      }
-      px(x, y, col);
+      const ch = at(x, y);
+      if (ch !== '.') px(x, y, SKIN_COLORS[ch]);
     }
   }
 
-  if (isBodyPose(poseType)) {
-    const snoutX = maxX;
-    const snoutY = Math.floor(minY + bodyH * (poseType === 'hero' ? 0.48 : 0.44));
-    const headCx = Math.floor((neckX + maxX) / 2);
+  const body = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (isBody(x, y)) body.push([x, y]);
+  }
+  const ys = [...new Set(body.map(p => p[1]))];
+  const top = Math.min(...ys), bottom = Math.max(...ys);
+  const frontal = a.view === 'front' || a.view === 'back';
+  const centerY = Math.floor((top + bottom) / 2);
+  const rowSpan = y => {
+    const xs = body.filter(p => p[1] === y).map(p => p[0]);
+    return xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, -1];
+  };
 
-    if (skinKey === 'reindeer') {
-      const nx = poseType === 'hero' ? (headCx - 1) : (snoutX + 1);
-      const ny = poseType === 'hero' ? (minY + 9) : snoutY;
-      px(nx, ny, '#E62E4D');
-      px(nx + 1, ny, '#FFF9F2');
-      px(nx, ny + 1, '#A81732');
-      px(nx + 1, ny + 1, '#E62E4D');
-      px(neckX, Math.min(pawY, torsoTopY + 4), '#140C1C');
-      px(neckX + 1, Math.min(pawY, torsoTopY + 4), '#FFD100');
-      px(neckX + 1, Math.min(pawY, torsoTopY + 5), '#FF9E1B');
-      const ant = bakeSprite(SKIN_ANTLERS, SKIN_COLORS);
-      ctx.drawImage(ant, Math.round(headCx - ant.width / 2) + padL, minY - 4 + padT);
-    } else if (skinKey === 'snowman') {
-      px(neckX - 1, torsoTopY + 4, '#E62E4D');
-      px(neckX - 1, torsoTopY + 5, '#E62E4D');
-      px(neckX - 1, torsoTopY + 6, '#A81732');
-      px(neckX, torsoTopY + 5, '#E62E4D');
-      const cxN = poseType === 'hero' ? headCx : (snoutX + 1);
-      const cyN = poseType === 'hero' ? (minY + 9) : snoutY;
-      px(cxN, cyN, '#FF7A1A');
-      px(cxN + 1, cyN, '#FF9E1B');
-      px(cxN + 2, cyN, '#FF7A1A');
-      px(cxN, cyN + 1, '#D46212');
-      const hat = bakeSprite(SKIN_TOP_HAT, SKIN_COLORS);
-      ctx.drawImage(hat, Math.round(headCx - hat.width / 2) + padL, minY - 3 + padT);
-    } else if (skinKey === 'tree') {
-      const star = bakeSprite(SKIN_TREE_STAR, SKIN_COLORS);
-      ctx.drawImage(star, Math.round(headCx - star.width / 2) + padL, minY - 4 + padT);
-    } else if (skinKey === 'santa') {
-      const hat = bakeSprite(SANTA_HAT, SKIN_COLORS);
-      ctx.drawImage(hat, Math.round(headCx - hat.width / 2) + padL, minY - 2 + padT);
+  // Each costume replaces fur only within the torso of this particular pose.
+  for (const [x, y] of body) {
+    const [l, r] = rowSpan(y);
+    const shade = at(x, y) === 'D' || x === r;
+    let col = null;
+    if (skinKey === 'santa') {
+      col = shade ? H : R;
+      if (frontal) {
+        if (y === top || y === bottom) col = W;
+        else if (y === centerY + (bottom - top >= 6 ? 1 : 0)) col = K;
+      } else {
+        // Side view keeps the continuous coat with a vertical-looking side belt
+        // matching the approved waist belt, plus white fur at collar and hem.
+        if (y === bottom) col = W;
+        else {
+          const beltX = a.view === 'hero' ? 8 : Math.round(l + (r - l) * 0.48);
+          if (x === beltX && !(a.view === 'hero' && x > 12)) col = K;
+        }
+      }
     } else if (skinKey === 'sweater') {
-      const hat = bakeSprite(SKIN_SWEATER_HAT, SKIN_COLORS);
-      ctx.drawImage(hat, Math.round(headCx - hat.width / 2) + padL, minY - 2 + padT);
-    } else if (skinKey === 'dino') {
-      // Cute green dino tail on the left
-      const ty = torsoTopY + 2;
-      px(minX - 1, ty, '#140C1C');
-      px(minX - 2, ty, '#140C1C');
-      px(minX - 3, ty + 1, '#140C1C');
-      px(minX - 2, ty + 1, '#3ED568');
-      px(minX - 1, ty + 1, '#3ED568');
-      px(minX - 2, ty + 2, '#1F8F45');
-      px(minX - 1, ty + 2, '#1F8F45');
-      px(minX - 2, ty + 3, '#140C1C');
-      px(minX - 1, ty + 3, '#140C1C');
-      // Subtle rounded green hood bridge between ears (1px lower than ear tips so ears stay cute!)
-      for (let hx = headCx - 2; hx <= headCx + 2; hx++) {
-        px(hx, minY + 2, '#140C1C');
-        px(hx, minY + 3, '#3ED568');
-        px(hx, minY + 4, '#3ED568');
+      col = shade || ((x + y) % 4 === 0 && y % 2 === 0) ? H : R;
+      if (y === bottom || y === top) col = (x % 2 === 0) ? W : TINT_SNOW;
+      else if (y === bottom - 1 && x % 3 === 0) col = W;
+    } else if (skinKey === 'tree') {
+      // Layered pine branches follow the body, with a regular festive garland.
+      const tier = (top + bottom - y) % 3;
+      col = tier === 0 ? F : (shade ? E : G);
+      if (tier === 1 && ((x + y) % 4 === 0)) {
+        col = [Y, W, '#4CE6FF', R][Math.abs(x + y * 2) % 4];
       }
-      // Yellow dorsal spikes along tail, back, and head crest
-      const spikePts = [
-        [minX - 1, ty - 1],
-        [minX + 2, torsoTopY - 1],
-        [minX + 5, torsoTopY - 1],
-        [minX + 8, torsoTopY - 1],
-        [headCx - 2, minY + 1],
-        [headCx, minY + 1],
-        [headCx + 2, minY + 1],
-      ];
-      for (const [sx, sy] of spikePts) {
-        px(sx, sy - 1, '#140C1C');
-        px(sx - 1, sy, '#140C1C');
-        px(sx + 1, sy, '#140C1C');
-        px(sx, sy, '#FFD100');
+    } else if (skinKey === 'snowman') {
+      col = shade || y === bottom ? '#DCE4EE' : W;
+    } else if (skinKey === 'dino') {
+      col = shade || y === bottom ? E : G;
+      if (a.view === 'front' && Math.abs(x - a.hx) <= 2 && y < bottom) {
+        col = y % 2 === 0 ? '#D9F5A5' : '#B8E88A';
+      }
+    }
+    if (col) px(x, y, col);
+  }
+
+  const focusX = a.view === 'hero' ? 7
+    : frontal ? a.hx
+    : Math.round((rowSpan(centerY)[0] + rowSpan(centerY)[1]) / 2);
+
+  if (skinKey === 'santa') {
+    if (frontal) {
+      const beltY = centerY + (bottom - top >= 6 ? 1 : 0);
+      if (a.view === 'front') {
+        inside(a.hx - 1, beltY, Y);
+        inside(a.hx, beltY, Y);
+        inside(a.hx + 1, beltY, Y);
+      }
+    } else {
+      const bx = a.view === 'hero' ? 8 : Math.round(rowSpan(centerY)[0] +
+        (rowSpan(centerY)[1] - rowSpan(centerY)[0]) * 0.48);
+      inside(bx, centerY, Y);
+      if (bottom - top >= 4) inside(bx, centerY - 1, Y);
+    }
+  }
+
+  if (skinKey === 'sweater') {
+    const cx = frontal ? a.hx : focusX;
+    const cy = centerY;
+    const radius = bottom - top < 4 ? 1 : 2;
+    inside(cx, cy, W);
+    for (let d = 1; d <= radius; d++) {
+      inside(cx - d, cy, W); inside(cx + d, cy, W);
+      inside(cx, cy - d, W); inside(cx, cy + d, W);
+    }
+    inside(cx - 1, cy - 1, W); inside(cx + 1, cy - 1, W);
+    inside(cx - 1, cy + 1, W); inside(cx + 1, cy + 1, W);
+  }
+
+  if (skinKey === 'snowman' || skinKey === 'reindeer') {
+    const c1 = R;
+    const c2 = skinKey === 'reindeer' ? E : W;
+    if (frontal) {
+      const [l, r] = rowSpan(top);
+      for (let x = l; x <= r; x++) {
+        inside(x, top, x % 3 === 0 ? c2 : c1);
+        if (yExists(top + 1)) inside(x, top + 1, c1);
+      }
+      if (a.view === 'front') {
+        const sx = a.hx + 3;
+        for (let y = top + 2; y <= Math.min(bottom, top + 4); y++) {
+          inside(sx, y, y === top + 4 ? H : R);
+          inside(sx + 1, y, R);
+        }
+        if (skinKey === 'reindeer') {
+          inside(a.hx, top + 1, Y);
+          inside(a.hx, top + 2, '#FF9E1B');
+        } else {
+          inside(a.hx, Math.min(bottom - 1, top + 3), K);
+          inside(a.hx, Math.min(bottom - 1, top + 5), K);
+        }
+      }
+    } else {
+      for (let y = top; y <= bottom; y++) {
+        const [, r] = rowSpan(y);
+        if (a.view === 'hero') {
+          if (y >= 15) {
+            for (let x = 13; x <= 22; x++) inside(x, y, y === 15 ? R : atColor(x, y));
+            if (y === 16 && skinKey === 'reindeer') inside(18, y, Y);
+          }
+        } else {
+          inside(r, y, (y - top) % 2 === 0 ? c1 : c2);
+          if (r - 1 >= rowSpan(y)[0]) inside(r - 1, y, c1);
+        }
+      }
+      if (a.view === 'hero') {
+        // Short hanging scarf end on the chest.
+        for (let y = 16; y <= 18; y++) {
+          inside(20, y, R);
+          inside(21, y, y === 17 ? c2 : R);
+        }
+        if (skinKey === 'snowman') {
+          inside(7, 15, K);
+          inside(7, 17, K);
+        } else {
+          inside(18, 16, Y);
+        }
+      } else if (skinKey === 'reindeer') {
+        const by = Math.min(bottom - 1, top + Math.max(1, Math.floor((bottom - top) / 2)));
+        inside(rowSpan(by)[1] - 1, by, Y);
+      } else {
+        inside(focusX - 2, centerY, K);
+      }
+    }
+  }
+
+  function yExists(y) { return y <= bottom; }
+  function atColor(x, y) {
+    return (x === rowSpan(y)[1] || y === bottom) ? '#DCE4EE' : W;
+  }
+
+  // Reindeer has no large body coat, so restore the white scarf/chest choice
+  // only where the hero's upper chest received the snowman-specific white.
+  if (skinKey === 'reindeer' && a.view === 'hero') {
+    for (const [x, y] of body) {
+      if (x >= 13 && y >= 16 && !(x === 18 && y === 16) && x !== 20 && x !== 21) {
+        px(x, y, SKIN_COLORS[at(x, y)]);
+      }
+    }
+  }
+
+  // Facial features are drawn only on the actual nose and never on rear views.
+  if (a.nose && a.view !== 'back') {
+    const [nx, ny] = a.nose;
+    if (skinKey === 'reindeer') {
+      if (a.view === 'side') {
+        px(nx, ny, R); px(nx + 1, ny, R);
+        if (at(nx, ny + 1) !== '.') px(nx, ny + 1, H);
+        if (at(nx + 1, ny + 1) !== '.') px(nx + 1, ny + 1, R);
+      } else {
+        const noseW = rows === CORGI_FRONT ? 2 : 1;
+        for (let dx = 0; dx < noseW; dx++) px(nx + dx, ny, R);
+        px(nx - 1, ny + 1, H);
+        px(nx, ny + 1, R);
+        px(nx + 1, ny + 1, R);
+        if (rows === CORGI_FRONT) px(nx + 2, ny + 1, H);
+      }
+    } else if (skinKey === 'snowman') {
+      const Z = '#FF7A1A', ZL = '#FFB057';
+      if (a.view === 'side') {
+        // Start on the snout and point outward along the facing direction.
+        let sx = nx;
+        while (sx + 1 < w && at(sx + 1, ny) !== '.') sx++;
+        px(sx, ny, Z);
+        px(sx + 1, ny, ZL);
+        px(sx + 2, ny, Z);
+      } else {
+        px(nx, ny, ZL);
+        if (rows === CORGI_FRONT) px(nx + 1, ny, Z);
+        px(nx, ny + 1, Z);
+        px(nx + 1, ny + 1, Z);
+        if (rows === CORGI_FRONT_RIGHT) {
+          px(nx + 2, ny + 1, ZL);
+          px(nx + 3, ny + 1, Z);
+        } else {
+          px(nx, ny + 2, Z);
+        }
+      }
+    }
+  }
+
+  function stamp(art, colors, x0, y0) {
+    for (let y = 0; y < art.length; y++) {
+      for (let x = 0; x < art[y].length; x++) {
+        const ch = art[y][x];
+        if (ch !== '.' && colors[ch]) px(x0 + x, y0 + y, colors[ch]);
+      }
+    }
+  }
+
+  if (skinKey !== 'dino') {
+    const art = POSE_HEADWEAR[skinKey];
+    if (art) {
+      const aw = art[0].length;
+      // Antlers rise above the crown while their base remains attached to the head.
+      const lift = skinKey === 'reindeer' ? 2 : 0;
+      stamp(art, POSE_HAT_COLORS, a.hx - Math.floor(aw / 2), a.crown - art.length + 1 - lift);
+      if (skinKey === 'reindeer') {
+        const x0 = a.hx - Math.floor(aw / 2);
+        const bottomY = a.crown - lift;
+        for (const col of [3, 9]) {
+          const x = x0 + col;
+          for (let y = bottomY + 1; y <= a.crown && at(x, y) === '.'; y++) {
+            px(x, y, POSE_HAT_COLORS.N);
+          }
+        }
+      }
+    }
+  } else {
+    // Hood follows the ears and crown, leaving every front-facing feature intact.
+    for (let y = 0; y <= a.hoodBottom; y++) {
+      for (let x = Math.max(0, a.hoodLeft); x < w; x++) {
+        const ch = at(x, y);
+        // Preserve the white facial blaze and muzzle on the angled front view.
+        if (rows === CORGI_FRONT_RIGHT && y > 5 && !'ODL'.includes(ch)) continue;
+        if ('ODLWS'.includes(ch) && ch !== '.') {
+          px(x, y, ch === 'D' ? E : G);
+        }
+      }
+    }
+
+    // Small dorsal spikes sit directly on the existing upper contour.
+    function spike(x) {
+      let y = 0;
+      while (y < h && at(x, y) === '.') y++;
+      if (y >= h) return;
+      px(x, y - 1, Y);
+      px(x, y - 2, K);
+    }
+    spike(a.hx - 2);
+    spike(a.hx);
+    spike(a.hx + 2);
+
+    if (a.view === 'back') {
+      // Spikes run down the center of the back, avoiding the natural tail.
+      for (let y = top + 1; y <= bottom - 1; y += 2) {
+        inside(a.hx, y, Y);
+        inside(a.hx, y - 1, F);
+      }
+      if (rows === CORGI_BACK_A || rows === CORGI_BACK_B) {
+        // The central tail hides some spikes; show paired dorsal spikes beside it.
+        inside(a.hx - 4, 12, Y);
+        inside(a.hx + 4, 12, Y);
+        inside(a.hx - 4, 15, Y);
+        inside(a.hx + 4, 15, Y);
+      }
+    } else if (!frontal) {
+      const xs = body.map(p => p[0]);
+      const minBodyX = Math.min(...xs), maxBodyX = Math.max(...xs);
+      for (let x = minBodyX + 1; x <= Math.min(maxBodyX - 1, a.hoodLeft - 1); x += 3) {
+        let y = 0;
+        while (y < h && !isBody(x, y)) y++;
+        if (y > 0 && y < h) {
+          // Attach the spike to the upper edge of the body.
+          let edge = y;
+          while (edge > 0 && at(x, edge - 1) !== '.') edge--;
+          px(x, edge - 1, Y);
+          px(x, edge - 2, K);
+        }
+      }
+    } else {
+      // A short crest remains on the hood; the face stays completely uncovered.
+      for (let x = a.hx - 1; x <= a.hx + 1; x++) {
+        if (fur(x, a.crown)) px(x, a.crown, Y);
       }
     }
   }
 
   return c;
+}
+
+
+const CAP_ART = bakeSprite(POSE_HEADWEAR.cap, POSE_HAT_COLORS);
+const CAP_POSES = {
+  hero: CORGI_HERO, heroWag: CORGI_HERO_WAG, heroBlink: CORGI_HERO_BLINK, heroYawn: CORGI_HERO_YAWN,
+  front: CORGI_FRONT, backA: CORGI_BACK_A, backB: CORGI_BACK_B,
+  backRight: CORGI_BACK_RIGHT, frontRight: CORGI_FRONT_RIGHT, sideRight: CORGI_SIDE_RIGHT,
+  run0: CORGI_RUN_0, run1: CORGI_RUN_1, run2: CORGI_RUN_2,
+  run3: CORGI_RUN_3, run4: CORGI_RUN_4, run5: CORGI_RUN_5,
+  crouch: CORGI_CROUCH, jump: CORGI_JUMP, sleep: CORGI_SLEEP,
+  slide0: CORGI_SLIDE_A, slide1: CORGI_SLIDE_B,
+};
+const capAnchors = {};
+for (const [pose, rows] of Object.entries(CAP_POSES)) {
+  const a = CORGI_ANATOMY.get(rows);
+  capAnchors[pose] = { x: a.hx - Math.floor(CAP_ART.width / 2), y: a.crown - CAP_ART.height + 1 };
 }
 
 function buildSkinSet(skinKey) {
@@ -1684,6 +1974,8 @@ const ADVENT_ICONS = {
 
   return {
     getCorgiSkin,
+    capArt: CAP_ART,
+    capAnchors,
     SKIN_LIST,
     adventIcons: ADVENT_ICONS,
     corgi: {
