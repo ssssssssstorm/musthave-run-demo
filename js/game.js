@@ -987,13 +987,13 @@
     { x: 44, w: 28, h: 22, roof: 'notch', neon: 'MH', winWide: true },
     { x: 74, w: 20, h: 44, roof: 'gable', spire: true },
     { x: 96, w: 18, h: 18, roof: 'slant', ac: true },
-    { x: 116, w: 28, h: 30, roof: 'step', hotelStrip: true, winWide: true },
+    { x: 116, w: 28, h: 30, roof: 'flat', hotelStrip: true, winWide: true, rooftopTree: true },
     { x: 146, w: 20, h: 48, roof: 'step', spire: true },
     { x: 168, w: 24, h: 24, roof: 'notch', waterTower: true, winWide: true },
     { x: 194, w: 22, h: 34, roof: 'slant', ac: true },
     { x: 218, w: 22, h: 20, roof: 'notch', neon: 'PALM', winWide: true },
     { x: 242, w: 24, h: 40, roof: 'gable', spire: true },
-    { x: 268, w: 22, h: 26, roof: 'step', ac: true, winWide: true },
+    { x: 268, w: 22, h: 26, roof: 'flat', winWide: true, rooftopTree: true },
     { x: 292, w: 24, h: 32, roof: 'slant', waterTower: true },
     { x: 318, w: 20, h: 22, roof: 'notch' },
   ];
@@ -4502,8 +4502,14 @@
         const y = GROUND_Y - b.h + (b.neon === 'PALM' ? 11 : 4);
         drawFacadeGarland(x0, x1, y, i * 0.73);
       });
-      drawChristmasTree(tx + 78, GROUND_Y - 1, 1);
-      drawChristmasTree(tx + 236, GROUND_Y - 1, 1);
+      MID_BUILDINGS.forEach((b, i) => {
+        if (!b.rooftopTree || b.roof !== 'flat' || b.w < 22 || b.spire || b.ac || b.waterTower) return;
+        const treeW = 15;
+        const treeX = tx + b.x + Math.floor((b.w - treeW) / 2);
+        if (treeX + treeW < 0 || treeX >= W) return;
+        // The bottom row of the stand rests directly on the snowy roof.
+        drawRooftopChristmasTree(treeX, GROUND_Y - b.h, i * 1.9);
+      });
     }
 
     // Swaying 1x pixel palms (snapped to whole logical pixels)
@@ -5106,6 +5112,76 @@
     });
     px(1, -8, 11, 1, '#EAF6FF');
     px(3, -13, 7, 1, '#EAF6FF');
+  }
+
+  const ROOFTOP_TREE_ART = [
+    '.......Y.......',
+    '......YYY......',
+    '.....YYYYY.....',
+    '......YYY......',
+    '......Y.Y......',
+    '.......G.......',
+    '......KGK......',
+    '.....KLGGK.....',
+    '....KLLGGDK....',
+    '.....KLGGK.....',
+    '....KLLGGDK....',
+    '...KLLLGGDDK...',
+    '..KLLLLGGDDDK..',
+    '....KLLGGDK....',
+    '...KLLLGGDDK...',
+    '..KLLLLGGDDDK..',
+    '.KLLLLLGGDDDDK.',
+    'KKKKKKKKKKKKKKK',
+    '......TTT......',
+    '.....KKKKK.....',
+  ];
+  const ROOFTOP_TREE_COLORS = {
+    Y: '#FFD100', K: '#163D32', L: '#3ED568', G: '#27A852', D: '#1F7F45', T: '#8A4B28',
+  };
+
+  function drawRooftopChristmasTree(x, roofY, phase) {
+    const top = roofY - ROOFTOP_TREE_ART.length;
+    const time = WORLD.time || 0;
+    for (let row = 0; row < ROOFTOP_TREE_ART.length; row++) {
+      const line = ROOFTOP_TREE_ART[row];
+      for (let col = 0; col < line.length; col++) {
+        const ch = line[col];
+        if (ch === '.') continue;
+        let color = ROOFTOP_TREE_COLORS[ch];
+        if (ch === 'Y' && row === 1 && col === 7) color = '#FFF9F2';
+        ctx.fillStyle = color;
+        ctx.fillRect(x + col, top + row, 1, 1);
+      }
+    }
+
+    // Three draped strands of twinkling lights, drawn only over the foliage.
+    const colors = ['#FF4A8D', '#FFD100', '#4CE6FF', '#FF8A3D', '#FFF9F2'];
+    const strands = [
+      { row: 8, half: 2 },
+      { row: 12, half: 4 },
+      { row: 16, half: 6 },
+    ];
+    let n = 0;
+    for (const strand of strands) {
+      for (let dx = -strand.half; dx <= strand.half; dx++) {
+        const sag = Math.abs(dx) < strand.half - 1 ? 1 : 0;
+        const row = strand.row + sag;
+        const col = 7 + dx;
+        const ch = ROOFTOP_TREE_ART[row] && ROOFTOP_TREE_ART[row][col];
+        if (!ch || ch === '.' || ch === 'Y') continue;
+        const bulb = ((dx + strand.half) % 2 === 0);
+        if (bulb) {
+          const on = Math.sin(time * 4.2 + phase + n * 1.35) > -0.25;
+          const dim = ['#C93672', '#C9A52A', '#36AFC4', '#C96D32', '#C5D9C4'];
+          ctx.fillStyle = on ? colors[n % colors.length] : dim[n % dim.length];
+        } else {
+          ctx.fillStyle = '#D6AD63';
+        }
+        ctx.fillRect(x + col, top + row, 1, 1);
+        if (bulb) n++;
+      }
+    }
   }
 
   // Staging-only Preview Toolbar (active ONLY when ?preview=1)
