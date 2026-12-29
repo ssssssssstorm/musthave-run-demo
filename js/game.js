@@ -2911,7 +2911,7 @@
 
   const ADVENT_SWAPPED_DISPLAY = {
     '2026-12-31': { title: 'Скин Санты', icon: 'skin_santa' },
-    '2027-01-04': { title: 'Случайный скин', icon: 'skin_ny' },
+    '2027-01-04': { title: 'Все 5 скинов', icon: 'skin_ny' },
     '2027-01-05': { title: '+5 жизней', icon: 'lives' },
     '2027-01-07': { title: 'VIP на 12 часов', icon: 'vip' },
   };

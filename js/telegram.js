@@ -40,13 +40,16 @@ window.MH_TG = (function () {
 
   // Online leaderboard API. `?api=<url>` overrides the list for local testing.
   // Try a RU-reachable proxy first (Netlify, once imported — see README), then Render.
-  const DEFAULT_API = 'https://br-restless-snow-bhp63vjs-api.compute.c-10.eu-central-1.aws.neon.tech';
-  const API_BASES = [
-    DEFAULT_API
-  ];
+  const IS_PREVIEW_HOST = /musthave-run-ny-preview/.test(window.location.pathname) || /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
+  const PROD_API = 'https://br-crimson-fog-bharpzub-api.compute.c-10.eu-central-1.aws.neon.tech';
+  const STAGING_API = 'https://br-restless-snow-bhp63vjs-api.compute.c-10.eu-central-1.aws.neon.tech';
+  const DEFAULT_API = IS_PREVIEW_HOST ? STAGING_API : PROD_API;
+  const API_BASES = IS_PREVIEW_HOST
+    ? [STAGING_API]
+    : ['https://musthave-run-api.netlify.app', PROD_API];
   const urlParams = new URLSearchParams(window.location.search);
   const apiParam = urlParams.get('api');
-  const PREVIEW_MODE = urlParams.get('preview') === '1' || window.MH_PREVIEW_MODE === true;
+  const PREVIEW_MODE = IS_PREVIEW_HOST && (urlParams.get('preview') === '1' || window.MH_PREVIEW_MODE === true);
   let previewDate = urlParams.get('date') || (PREVIEW_MODE ? '2026-12-30' : '');
   function isPreviewMode() { return PREVIEW_MODE; }
   function getPreviewDate() { return previewDate; }

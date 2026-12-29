@@ -3,7 +3,7 @@
 // do not have to connect to onrender.com / Render IPs directly.
 'use strict';
 
-const UPSTREAM = 'https://br-restless-snow-bhp63vjs-api.compute.c-10.eu-central-1.aws.neon.tech';
+const UPSTREAM = 'https://br-crimson-fog-bharpzub-api.compute.c-10.eu-central-1.aws.neon.tech';
 
 function allowedOrigin(origin) {
   if (!origin) return '';
@@ -98,3 +98,12 @@ exports.handler = async function (event) {
       headers: out,
       body: buf.toString('base64'),
       isBase64Encoded: true,
+    };
+  } catch (e) {
+    return {
+      statusCode: 502,
+      headers: Object.assign({ 'Content-Type': 'application/json' }, cors),
+      body: JSON.stringify({ ok: false, error: 'proxy_upstream' }),
+    };
+  }
+};

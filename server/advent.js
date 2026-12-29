@@ -20,7 +20,7 @@ const ADVENT_DAYS = [
   { date: '2027-01-01', dayNum: 3, label: '1 ЯНВ', type: 'score', amount: 10000, title: '+10 000 очков', desc: 'Бонус к общему зачёту сезона', icon: 'score' },
   { date: '2027-01-02', dayNum: 4, label: '2 ЯНВ', type: 'lives', amount: 10, title: '+10 жизней', desc: 'Дополнительные попытки на забеги', icon: 'lives' },
   { date: '2027-01-03', dayNum: 5, label: '3 ЯНВ', type: 'score', amount: 10000, title: '+10 000 очков', desc: 'Бонус к общему зачёту сезона', icon: 'score' },
-  { date: '2027-01-04', dayNum: 6, label: '4 ЯНВ', type: 'ny_skin', skins: ['reindeer', 'tree', 'snowman', 'sweater', 'dino'], title: 'Случайный скин', desc: 'Случайный праздничный костюм Коржика!', icon: 'skin_ny' },
+  { date: '2027-01-04', dayNum: 6, label: '4 ЯНВ', type: 'skins_bundle', skins: ['reindeer', 'tree', 'snowman', 'sweater', 'dino'], title: 'Все 5 скинов', desc: 'Все 5 праздничных костюмов Коржика сразу!', icon: 'skin_ny' },
   { date: '2027-01-05', dayNum: 7, label: '5 ЯНВ', type: 'lives', amount: 5, title: '+5 жизней', desc: 'Дополнительные попытки на забеги', icon: 'lives' },
   { date: '2027-01-06', dayNum: 8, label: '6 ЯНВ', type: 'x2', title: 'Множитель x2', desc: 'Двойные очки за каждую игру 6 января!', icon: 'x2' },
   { date: '2027-01-07', dayNum: 9, label: '7 ЯНВ', type: 'vip', hours: 12, title: 'VIP на 12 часов', desc: '100 жизней на 12 часов', icon: 'vip' },
@@ -169,6 +169,17 @@ function createAdvent({ pool, meta, validateInitData, readJson, send, rateLimit,
       await client.query('UPDATE players SET start_shields = COALESCE(start_shields, 0) + $2 WHERE tg_id = $1', [tgId, amt]);
       detail.amount = amt;
       detail.message = amt === 1 ? 'Щит получен: он защитит Коржика в следующей игре.' : ('Щиты получены: защитят Коржика в следующих ' + amt + ' играх.');
+    } else if (spec.type === 'skins_bundle') {
+      const skinPool = Array.isArray(spec.skins) && spec.skins.length ? spec.skins : ['reindeer', 'tree', 'snowman', 'sweater', 'dino'];
+      for (const s of skinPool) {
+        if (!unlocked.includes(s)) unlocked.push(s);
+      }
+      await client.query('UPDATE players SET unlocked_skins = $2 WHERE tg_id = $1', [tgId, unlocked]);
+      const labels = skinPool.map((s) => (s === 'sweater' ? 'Свитер' : (SKIN_LABELS[s] || s)));
+      detail.skins = skinPool.slice();
+      detail.skinLabels = labels;
+      detail.title = 'Все 5 скинов';
+      detail.message = 'Все 5 скинов открыты в «СКИНЫ»: ' + labels.join(', ') + '!';
     } else if (spec.type === 'ny_skin') {
       const skinPool = spec.skins || metaMod.NY_SKINS;
       const unowned = skinPool.filter((s) => !unlocked.includes(s));

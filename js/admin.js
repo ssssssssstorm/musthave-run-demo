@@ -2,10 +2,13 @@
   'use strict';
 
   const TOKEN_KEY = 'mh_admin_token_v1';
-  const DEFAULTS = [
-    'https://br-restless-snow-bhp63vjs-api.compute.c-10.eu-central-1.aws.neon.tech',
-    'https://br-restless-snow-bhp63vjs-api.compute.c-10.eu-central-1.aws.neon.tech'
-  ];
+  const IS_PREVIEW_HOST = /musthave-run-ny-preview/.test(location.pathname) || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  const DEFAULTS = IS_PREVIEW_HOST
+    ? ['https://br-restless-snow-bhp63vjs-api.compute.c-10.eu-central-1.aws.neon.tech']
+    : [
+        'https://musthave-run-api.netlify.app',
+        'https://br-crimson-fog-bharpzub-api.compute.c-10.eu-central-1.aws.neon.tech'
+      ];
 
   function resolveBases() {
     const q = new URLSearchParams(location.search).get('api');
