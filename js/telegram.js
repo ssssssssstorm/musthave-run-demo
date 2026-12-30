@@ -383,12 +383,16 @@ window.MH_TG = (function () {
     return lastSubmit;
   }
 
-  async function fetchLeaderboard() {
+  async function fetchLeaderboard(limit, mode) {
     await Promise.race([lastSubmit.catch(() => null), new Promise(r => setTimeout(r, 6000))]);
     const initData = getInitData();
     const headers = initData ? { 'X-Telegram-Init-Data': initData } : {};
-    const r = await apiFetch('/api/leaderboard?limit=50', { headers });
+    const selectedMode = mode === 'total' ? 'total' : 'best';
+    const n = Math.max(1, Math.min(50, parseInt(limit, 10) || 50));
+    const r = await apiFetch('/api/leaderboard?limit=' + n + '&mode=' + selectedMode, { headers });
     if (r.status !== 200 || !r.data.ok) throw new Error('leaderboard_' + r.status);
+    // Never display best-run scores under the total tab.
+    if (selectedMode === 'total' && r.data.mode !== 'total') throw new Error('leaderboard_mode_mismatch');
     return r.data;
   }
 
